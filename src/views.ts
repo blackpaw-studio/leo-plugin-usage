@@ -251,15 +251,25 @@ const balanceAccessory = ({ state }: Account): Accessory | undefined => {
   }
 };
 
-const balanceSidebarAccessory = (account: Account, nowMs: number): Accessory | undefined =>
-  account.state.status === "ok" ? balanceAccessory(account) : sidebarAccessory(account, nowMs);
+/** A low or out-of-credit balance keeps its tone even while stale; the clock only shows when the balance is healthy. */
+const balanceSidebarAccessory = (account: Account, nowMs: number): Accessory | undefined => {
+  const tone = balanceAccessory(account);
+  if (account.state.status === "ok") return tone;
+  if (tone === undefined) return sidebarAccessory(account, nowMs);
+  const help = staleDetail(account);
+  return help === undefined ? tone : { ...tone, help: clip(help, MAX_HELP_CHARS) };
+};
 
 /** One line, no meter: the balance, or the state's own explanation when there is none. */
 const balanceSidebarGroup = (account: Account, nowMs: number): GroupNode => {
   const { state } = account;
   const line = state.balance !== undefined && hasData(state) ? formatBalance(state.balance) : stateText(account);
+  const accessory = balanceSidebarAccessory(account, nowMs);
+  // The stale clock carries the age; when a tone accessory replaced it, the age moves into the subtitle.
+  const age = state.status === "stale" && state.updatedAtMs !== undefined && accessory?.sfSymbol !== "clock" ? agoShort(state.updatedAtMs, nowMs) : undefined;
+  const subtitle = clip([line ?? KIND_NAME[account.handle.kind], age].filter((p): p is string => p !== undefined).join(" · "), MAX_LINE_CHARS);
   const actions = [...leadingActions(account), refreshAction(account), ...addActions, removeAction(account)];
-  return group(account, [], clip(line ?? KIND_NAME[account.handle.kind], MAX_LINE_CHARS), actions, balanceSidebarAccessory(account, nowMs), "inline");
+  return group(account, [], subtitle, actions, accessory, "inline");
 };
 
 const sidebarGroup = (account: Account, nowMs: number): GroupNode => {

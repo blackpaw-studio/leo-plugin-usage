@@ -54,6 +54,15 @@ describe("balance account in the sidebar", () => {
     expect(g.accessory).toMatchObject({ sfSymbol: "clock", text: "3m ago" });
   });
 
+  it("a stale low or out-of-credit balance keeps its tone and shows the age in the subtitle", () => {
+    const low = sidebar(ds({ status: "stale", message: "HTTP 500", balance: usd(4.5) }));
+    expect(low.accessory).toMatchObject({ color: "warning", text: "Low" });
+    expect(low.subtitle).toBe("$4.50 left · 3m ago");
+    const out = sidebar(ds({ status: "stale", message: "HTTP 500", balance: { isAvailable: false, infos: [] } }));
+    expect(out.accessory).toMatchObject({ color: "failure", text: "Out of credit" });
+    expect(out.subtitle).toBe("Out of credit · 3m ago");
+  });
+
   it("offers Refresh, Remove, and the Add actions including DeepSeek", () => {
     const titles = (sidebar(ds()).actions ?? []).map((a) => a.title);
     expect(titles).toEqual(["Refresh", "Add Claude Account…", "Add Codex Account…", "Add DeepSeek Key…", "Remove Account"]);

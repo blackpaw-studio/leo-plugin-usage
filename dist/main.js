@@ -644,12 +644,21 @@
         return void 0;
     }
   };
-  var balanceSidebarAccessory = (account, nowMs) => account.state.status === "ok" ? balanceAccessory(account) : sidebarAccessory(account, nowMs);
+  var balanceSidebarAccessory = (account, nowMs) => {
+    const tone = balanceAccessory(account);
+    if (account.state.status === "ok") return tone;
+    if (tone === void 0) return sidebarAccessory(account, nowMs);
+    const help = staleDetail(account);
+    return help === void 0 ? tone : { ...tone, help: clip(help, MAX_HELP_CHARS) };
+  };
   var balanceSidebarGroup = (account, nowMs) => {
     const { state } = account;
     const line = state.balance !== void 0 && hasData(state) ? formatBalance(state.balance) : stateText(account);
+    const accessory2 = balanceSidebarAccessory(account, nowMs);
+    const age = state.status === "stale" && state.updatedAtMs !== void 0 && accessory2?.sfSymbol !== "clock" ? agoShort(state.updatedAtMs, nowMs) : void 0;
+    const subtitle = clip([line ?? KIND_NAME[account.handle.kind], age].filter((p) => p !== void 0).join(" \xB7 "), MAX_LINE_CHARS);
     const actions = [...leadingActions(account), refreshAction(account), ...addActions, removeAction(account)];
-    return group(account, [], clip(line ?? KIND_NAME[account.handle.kind], MAX_LINE_CHARS), actions, balanceSidebarAccessory(account, nowMs), "inline");
+    return group(account, [], subtitle, actions, accessory2, "inline");
   };
   var sidebarGroup = (account, nowMs) => {
     if (account.handle.kind === "api-key") return balanceSidebarGroup(account, nowMs);
