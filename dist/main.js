@@ -91,14 +91,18 @@
   var RATE_LIMITED = "Rate limited";
   var OFFLINE = "Machine offline";
   var NO_DATA = "No usage data";
+  var NO_BALANCE = "No balance data";
   var initialState = () => ({ status: "loading", windows: [] });
-  var degrade = (state, message, extra = {}) => state.windows.length > 0 ? { ...state, ...extra, status: "stale", message } : { windows: [], ...extra, status: "error", message };
+  var hasData = (state) => state.windows.length > 0 || state.balance !== void 0;
+  var degrade = (state, message, extra = {}) => hasData(state) ? { ...state, ...extra, status: "stale", message } : { windows: [], ...extra, status: "error", message };
   function reduce(state, outcome, nowMs) {
     const { nextAttemptAtMs: _wait, rateLimitStreak, ...settled } = state;
     const failure = { nextAttemptAtMs: nowMs + FAILURE_BACKOFF_MS };
     switch (outcome.kind) {
       case "ok":
         return outcome.windows.length === 0 ? { status: "error", windows: [], message: NO_DATA, ...failure } : { status: "ok", windows: outcome.windows, updatedAtMs: nowMs };
+      case "balance":
+        return outcome.balance.infos.length === 0 && outcome.balance.isAvailable ? { status: "error", windows: [], message: NO_BALANCE, ...failure } : { status: "ok", windows: [], balance: outcome.balance, updatedAtMs: nowMs };
       case "unauthorized":
         return { status: "expired", windows: [], ...failure };
       case "needsAuthorization":

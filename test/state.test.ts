@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FAILURE_BACKOFF_MS } from "../src/retry";
-import { OFFLINE, initialState, isDue, reduce } from "../src/state";
+import { OFFLINE, hasData, initialState, isDue, reduce } from "../src/state";
+import type { Balance } from "../src/parse/deepseek";
 import type { UsageWindow } from "../src/window";
 
 const NOW = 1_000_000;
@@ -82,5 +83,45 @@ describe("account state reducer", () => {
 
   it("an account with no backoff is always due", () => {
     expect(isDue(initialState(), NOW)).toBe(true);
+  });
+
+  describe("balance accounts", () => {
+    const balance: Balance = { isAvailable: true, infos: [{ currency: "USD", total: 12.4 }] };
+
+    it("a balance outcome is ok with the balance and no windows", () => {
+      const s = reduce(initialState(), { kind: "balance", balance }, NOW);
+      expect(s).toMatchObject({ status: "ok", balance, windows: [], updatedAtMs: NOW });
+      expect(hasData(s)).toBe(true);
+    });
+
+    it("an unavailable account with no balances is still a reading", () => {
+      const s = reduce(initialState(), { kind: "balance", balance: { isAvailable: false, infos: [] } }, NOW);
+      expect(s).toMatchObject({ status: "ok" });
+    });
+
+    it("an available account with no balances reads as no data", () => {
+      const s = reduce(initialState(), { kind: "balance", balance: { isAvailable: true, infos: [] } }, NOW);
+      expect(s).toMatchObject({ status: "error", message: "No balance data" });
+      expect(s.balance).toBeUndefined();
+    });
+
+    it("a failure keeps the last balance as stale, with the usual backoff", () => {
+      const good = reduce(initialState(), { kind: "balance", balance }, NOW);
+      const s = reduce(good, { kind: "failed", message: "HTTP 500" }, NOW + 1);
+      expect(s).toMatchObject({ status: "stale", balance, message: "HTTP 500", nextAttemptAtMs: NOW + 1 + FAILURE_BACKOFF_MS });
+    });
+
+    it("a 401 drops the balance and backs off", () => {
+      const good = reduce(initialState(), { kind: "balance", balance }, NOW);
+      const s = reduce(good, { kind: "unauthorized" }, NOW + 1);
+      expect(s).toMatchObject({ status: "expired", nextAttemptAtMs: NOW + 1 + FAILURE_BACKOFF_MS });
+      expect(s.balance).toBeUndefined();
+    });
+
+    it("a 429 keeps the balance stale and doubles like any account", () => {
+      const good = reduce(initialState(), { kind: "balance", balance }, NOW);
+      const s = reduce(good, { kind: "rateLimited" }, NOW + 1);
+      expect(s).toMatchObject({ status: "stale", balance, rateLimitStreak: 1 });
+    });
   });
 });
