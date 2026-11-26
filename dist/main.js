@@ -659,22 +659,20 @@
     const actions = [...leadingActions(account), refreshAction(account), ...addActions, removeAction(account)];
     return group(account, children, subtitle, actions, sidebarAccessory(account, nowMs), "inline");
   };
-  var balanceBreakdown = (account) => {
-    const text = account.state.balance === void 0 ? "" : breakdownText(account.state.balance);
-    return text === "" ? [] : [{ type: "Text", runs: [{ text, tone: "secondary" }] }];
-  };
   var balanceFullGroup = (account, nowMs) => {
     const { state } = account;
     const total = state.balance !== void 0 && hasData(state) ? formatBalance(state.balance) : void 0;
     const status = staleDetail(account) ?? (state.updatedAtMs !== void 0 && hasData(state) ? updatedAgo(state.updatedAtMs, nowMs) : stateText(account));
-    const subtitle = clip([total, status].filter((part) => part !== void 0).join(" \xB7 "), MAX_LINE_CHARS);
+    const breakdown2 = state.balance === void 0 ? "" : breakdownText(state.balance);
+    const parts = [total, breakdown2 === "" ? void 0 : breakdown2, status];
+    const subtitle = clip(parts.filter((part) => part !== void 0).join(" \xB7 "), MAX_LINE_CHARS);
     const actions = [
       ...leadingActions(account),
       refreshAction(account),
       { type: "pushView", title: "Rename\u2026", sfSymbol: "tag", node: renameForm(account) },
       callback(CALLBACKS.remove, "Remove", "minus.circle", { id: account.handle.id })
     ];
-    return group(account, balanceBreakdown(account), subtitle, actions, balanceAccessory(account) ?? stateAccessory(state));
+    return group(account, [], subtitle, actions, balanceAccessory(account) ?? stateAccessory(state));
   };
   var fullGroup = (account, nowMs) => {
     if (account.handle.kind === "api-key") return balanceFullGroup(account, nowMs);

@@ -1,4 +1,4 @@
-import type { Accessory, AccessoryColor, Action, Form, Text } from "../sdk/leo";
+import type { Accessory, AccessoryColor, Action, Form } from "../sdk/leo";
 import type { GroupNode, Handle, MeterNode, MeterTone, UsageNode, UsageRoot } from "./api";
 import { OUT_OF_CREDIT, breakdownText, formatBalance, toneForBalance } from "./balance";
 import { MAX_HELP_CHARS, MAX_LINE_CHARS, agoShort, clip, clockTime, percentText, resetsCompact, resetsIn, updatedAgo } from "./format";
@@ -272,24 +272,21 @@ const sidebarGroup = (account: Account, nowMs: number): GroupNode => {
   return group(account, children, subtitle, actions, sidebarAccessory(account, nowMs), "inline");
 };
 
-const balanceBreakdown = (account: Account): Text[] => {
-  const text = account.state.balance === undefined ? "" : breakdownText(account.state.balance);
-  return text === "" ? [] : [{ type: "Text", runs: [{ text, tone: "secondary" }] }];
-};
-
-/** The total leads the subtitle; granted and topped-up follow as a second line. */
+/** One subtitle line: total, granted and topped-up, then the freshness. A Group child cannot be Text, so there are no children. */
 const balanceFullGroup = (account: Account, nowMs: number): GroupNode => {
   const { state } = account;
   const total = state.balance !== undefined && hasData(state) ? formatBalance(state.balance) : undefined;
   const status = staleDetail(account) ?? (state.updatedAtMs !== undefined && hasData(state) ? updatedAgo(state.updatedAtMs, nowMs) : stateText(account));
-  const subtitle = clip([total, status].filter((part): part is string => part !== undefined).join(" · "), MAX_LINE_CHARS);
+  const breakdown = state.balance === undefined ? "" : breakdownText(state.balance);
+  const parts = [total, breakdown === "" ? undefined : breakdown, status];
+  const subtitle = clip(parts.filter((part): part is string => part !== undefined).join(" · "), MAX_LINE_CHARS);
   const actions: Action[] = [
     ...leadingActions(account),
     refreshAction(account),
     { type: "pushView", title: "Rename…", sfSymbol: "tag", node: renameForm(account) },
     callback(CALLBACKS.remove, "Remove", "minus.circle", { id: account.handle.id }),
   ];
-  return group(account, balanceBreakdown(account), subtitle, actions, balanceAccessory(account) ?? stateAccessory(state));
+  return group(account, [], subtitle, actions, balanceAccessory(account) ?? stateAccessory(state));
 };
 
 const fullGroup = (account: Account, nowMs: number): GroupNode => {

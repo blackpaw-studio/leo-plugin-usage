@@ -69,15 +69,15 @@ describe("balance account in the sidebar", () => {
 });
 
 describe("balance account in the full view", () => {
-  it("leads with the total and puts granted and topped-up on a second line", () => {
+  it("leads the subtitle with the total, then granted and topped-up, and uses only children the host decodes", () => {
     const g = full(ds());
-    expect(g.subtitle).toContain("$12.40 left");
-    expect(g.subtitle).toContain("Updated 3m ago");
-    expect(g.children).toEqual([{ type: "Text", runs: [{ text: "granted $2.40 · topped up $10.00", tone: "secondary" }] }]);
+    expect(g.subtitle).toBe("$12.40 left · granted $2.40 · topped up $10.00 · Updated 3m ago");
+    // LeoPluginNodeV2.swift:95-107: a Group child must be a value Meter or an Accessory; anything else refuses the render.
+    expect(g.children).toEqual([]);
   });
 
-  it("has no breakdown line when the API reported none", () => {
-    expect(full(ds({ balance: { isAvailable: true, infos: [{ currency: "USD", total: 3 }] } })).children).toEqual([]);
+  it("omits the breakdown when the API reported none", () => {
+    expect(full(ds({ balance: { isAvailable: true, infos: [{ currency: "USD", total: 3 }] } })).subtitle).toBe("$3.00 left · Updated 3m ago");
   });
 
   it("shows the rejection copy and retry state like other accounts", () => {
@@ -85,6 +85,21 @@ describe("balance account in the full view", () => {
     const limited = full(ds({ status: "stale", message: "Rate limited", nextAttemptAtMs: NOW + 5 * 60_000 }));
     expect(limited.subtitle).toContain("$12.40 left");
     expect(limited.subtitle).toContain("Rate limited · retrying at");
+  });
+});
+
+describe("add actions", () => {
+  const titles = (g: GroupNode | undefined): string[] => (g?.actions ?? []).map((a) => a.title ?? "");
+  const hasAdd = (g: GroupNode | undefined, what: string): boolean => titles(g).includes(what);
+
+  it("DeepSeek's add action appears exactly where Claude's does: sidebar groups and the empty state, not the full view", () => {
+    for (const a of [ds(), claude]) {
+      expect(hasAdd(sidebar(a), "Add DeepSeek Key…")).toBe(hasAdd(sidebar(a), "Add Claude Account…"));
+      expect(hasAdd(sidebar(a), "Add DeepSeek Key…")).toBe(true);
+      expect(hasAdd(full(a), "Add DeepSeek Key…")).toBe(hasAdd(full(a), "Add Claude Account…"));
+      expect(hasAdd(full(a), "Add DeepSeek Key…")).toBe(false);
+    }
+    expect(JSON.stringify(sidebarRoot([], NOW))).toContain("Add DeepSeek Key…");
   });
 });
 

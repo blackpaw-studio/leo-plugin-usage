@@ -1,9 +1,4 @@
-// NOTE: the `api-key` credential kind (permissions.credentials object form, credentials.add("api-key", {provider}),
-// the ApiKeyHandle {id, kind, provider, name}) is NOT in this file; it is written by hand in src/api.ts from
-// leoterm's docs/plans/2026-11-25-plugin-api-key-credentials.md until Leo's SDK ships it. Re-vendor then.
-// NOTE: the credential handle's optional `machine` (remote accounts) is ahead of the vendored leoterm commit below;
-// the plugin's local copy lives in src/api.ts. Re-vendor once leoterm's feat/remote-plugin-credentials lands.
-// Vendored from blackpaw-studio/leoterm@8a1fc50b9 plugins/sdk/leo.d.ts — do not edit; re-vendor
+// Vendored from blackpaw-studio/leoterm@c82195320 plugins/sdk/leo.d.ts — do not edit; re-vendor
 // Leo plugin SDK types, API version 1. Mirrors LeoKit's Plugins module
 // (LeoPluginNode, LeoPluginAction, LeoPluginBridge, the JS prelude) one to one.
 
@@ -110,6 +105,52 @@ export interface Meter {
   help?: string;
 }
 
+/** The value form of `Meter`'s tone: a semantic tint, drawn in a system colour. */
+export type MeterTone = "neutral" | "success" | "warning" | "failure";
+
+/**
+ * One labelled level from 0 to 1 (apiVersion 2). The `value` key tells it apart
+ * from the segments `Meter`; the two forms cannot be mixed. Allowed inside a
+ * `Group` and as a sidebar slot root. `value` is clamped to 0...1.
+ */
+export interface ValueMeter {
+  type: "Meter";
+  /** At most 40 characters. In an `inline` Group keep it short ("5h"). */
+  label: string;
+  value: number;
+  /** At most 16 characters, for example "42%". Never truncated. */
+  valueText?: string;
+  /** At most 80 characters. Drawn under the bar (stacked) or under its own bar in an `inline` Group. */
+  detail?: string;
+  tone?: MeterTone;
+}
+
+/**
+ * How a `Group` lays out its meters. `"stacked"` (the default) draws one meter
+ * per line. `"inline"` puts the meters side by side on one line in equal-width
+ * columns (label, bar, value), each `detail` under its own bar; non-meter
+ * children draw as before. Hosts that predate `meterLayout` ignore it and draw
+ * stacked, and a value this host doesn't know also draws stacked.
+ */
+export type MeterLayout = "stacked" | "inline";
+
+/**
+ * A titled block of meters and accessories (apiVersion 2), such as one account.
+ * Limits: title at most 80 characters, subtitle 200, 16 children. A symbol
+ * outside the host's allowlist is dropped and the Group still draws; `sparkle`
+ * is allowed since the host that added `meterLayout`.
+ */
+export interface Group {
+  type: "Group";
+  title: string;
+  subtitle?: string;
+  sfSymbol?: string;
+  accessory?: ItemAccessory;
+  children?: (ValueMeter | Accessory)[];
+  actions?: Action[];
+  meterLayout?: MeterLayout;
+}
+
 export interface ListItem {
   id: string;
   title: string;
@@ -143,7 +184,7 @@ export interface EmptyState { type: "EmptyState"; title: string; message?: strin
 export interface Loading { type: "Loading"; message?: string }
 export interface ErrorNode { type: "Error"; message: string; retry: Action }
 
-export type Node = List | Detail | Form | Accessory | Text | Meter | EmptyState | Loading | ErrorNode;
+export type Node = List | Detail | Form | Accessory | Text | Meter | ValueMeter | Group | EmptyState | Loading | ErrorNode;
 /** One component, or an ordered array drawn stacked. */
 export type SlotRoot = Node | Node[];
 
@@ -185,7 +226,74 @@ export interface FetchInit {
   headers?: Record<string, string>;
   /** Strings only. */
   body?: string;
+  /**
+   * A credential handle's `id` (apiVersion 2). Leo adds the credential's headers
+   * itself, only for its one host, checked on the first hop and every redirect.
+   * Don't set `authorization` (any case) on such a fetch: it fails with
+   * `credentialHeaderConflict`.
+   */
+  credential?: string;
 }
+
+// ---- Credentials (apiVersion 2) --------------------------------------------
+
+/** An account kind Leo reads the sign-in for. Bound hosts: claude-code → api.anthropic.com, codex → chatgpt.com. */
+export type AccountKind = "claude-code" | "codex";
+export type CredentialKind = AccountKind | "api-key";
+
+/** A CLI account folder the user chose. Leo reads its token; the plugin never sees it. */
+export interface AccountHandle {
+  id: string;
+  kind: AccountKind;
+  /** The folder's name, such as ".claude-work". */
+  label: string;
+  /** Home-relative on this Mac (`~/.codex`); absolute on another machine. */
+  path: string;
+  /** The machine's name for an account on another machine; absent for this Mac. */
+  machine?: string;
+}
+
+/**
+ * An API key the user pasted into Leo's sheet. Leo keeps the key in the
+ * Keychain and sends it as `Authorization: Bearer <key>` only to the host the
+ * manifest declares for `provider`. The plugin never sees the key.
+ */
+export interface APIKeyHandle {
+  id: string;
+  kind: "api-key";
+  /** The manifest's provider slug, such as "deepseek". */
+  provider: string;
+  /** The user's name for the key (the provider's label by default). */
+  name: string;
+}
+
+export type CredentialHandle = AccountHandle | APIKeyHandle;
+
+export interface CredentialAddOptions {
+  /** Required for "api-key" (a provider the manifest declares); refused for other kinds. */
+  provider?: string;
+}
+
+/**
+ * Codes a credential call or credential fetch rejects with. The error message
+ * starts with the code, then a colon. Every other fetch check (network
+ * allowlist, headers, rate limit) still runs first.
+ */
+export type CredentialRejection =
+  /** `add` or `authorize` needs a click or key press from the last 30 seconds. */
+  | "gestureRequired"
+  /** Unknown kind, or an api-key provider the manifest doesn't declare (or the user didn't approve). */
+  | "credentialPermissionDenied"
+  /** No credential with that id for this plugin. */
+  | "unknownCredential"
+  /** The sign-in or the key can't be read (missing Keychain item, bad stored value, invalid pasted key). */
+  | "credentialInvalid"
+  /** Reading would need Keychain UI. Call `leo.credentials.authorize(id)` from a click. */
+  | "credentialNeedsAuthorization"
+  /** The fetch (or one of its redirects) left the credential's host. */
+  | "credentialHostMismatch"
+  /** The plugin set a header the credential sets (`authorization`, in any case). */
+  | "credentialHeaderConflict";
 export interface FetchResponse {
   status: number;
   headers: Record<string, string>;
@@ -281,6 +389,8 @@ export interface Events {
   usageChanged: (agent: AgentRef) => void | Promise<void>;
   command: (id: string, slot?: SlotID) => void | Promise<void>;
   callback: (id: string, payload: JSONValue) => CallbackResult | Promise<CallbackResult>;
+  /** The plugin's credentials changed (added, removed, or dropped after a permission change). Call `leo.credentials.list()`. */
+  credentialsChanged: () => void | Promise<void>;
 }
 
 export interface Leo {
@@ -304,6 +414,22 @@ export interface Leo {
      * - `{}`: the agent's harness does not report usage; do not wait for data.
      */
     usage(agent: AgentRef): Promise<UsageSnapshot | null>;
+  };
+  /** apiVersion 2. Needs the kind (or api-key provider) in `permissions.credentials`. */
+  credentials: {
+    /**
+     * Gesture only. For an account kind, opens the account picker; for
+     * "api-key", opens Leo's paste-a-key sheet for `options.provider`. Resolves
+     * the new handle, or null if the user cancels.
+     */
+    add(kind: AccountKind): Promise<AccountHandle | null>;
+    add(kind: "api-key", options: CredentialAddOptions & { provider: string }): Promise<APIKeyHandle | null>;
+    add(kind: CredentialKind, options?: CredentialAddOptions): Promise<CredentialHandle | null>;
+    /** Gesture only. One read that may show the Keychain dialog; resolves to null. */
+    authorize(id: string): Promise<null>;
+    list(): Promise<CredentialHandle[]>;
+    /** Forgets the credential; an API key's Keychain item is deleted. Resolves to null. */
+    remove(id: string): Promise<null>;
   };
   /** Periodic; intervalSec >= 60. */
   timer(intervalSec: number, fn: () => void | Promise<void>): TimerHandle;
