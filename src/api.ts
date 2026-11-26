@@ -6,7 +6,7 @@
  * from leoterm's plan docs/plans/2026-11-25-plugin-api-key-credentials.md, not vendored from a Leo build.
  * Re-vendor and diff against Leo's plugins/sdk/leo.d.ts once the host side lands.
  */
-import type { Accessory, Action, Events, FetchInit, FetchResponse, Leo, Node, SlotID } from "../sdk/leo";
+import type { Accessory, Action, Events, FetchInit, FetchResponse, Leo, Node, SlotID, Text } from "../sdk/leo";
 
 /** Usage-account kinds: Leo reads the credential from a local or remote agent config directory. */
 export type CredentialKind = "claude-code" | "codex";
@@ -63,7 +63,7 @@ export interface GroupNode {
   /** Hosts that predate this field ignore it and stack the meters. */
   meterLayout?: "stacked" | "inline";
   accessory?: Omit<Accessory, "type"> & { type: "Accessory" };
-  children: Array<MeterNode | Accessory>;
+  children: Array<MeterNode | Accessory | Text>;
   actions?: Action[];
 }
 

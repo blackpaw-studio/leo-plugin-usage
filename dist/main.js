@@ -110,6 +110,7 @@
   var OFFLINE = "Machine offline";
   var NO_DATA = "No usage data";
   var NO_BALANCE = "No balance data";
+  var KEY_REJECTED = "Key rejected \xB7 remove and add it again";
   var initialState = () => ({ status: "loading", windows: [] });
   var hasData = (state) => state.windows.length > 0 || state.balance !== void 0;
   var degrade = (state, message, extra = {}) => hasData(state) ? { ...state, ...extra, status: "stale", message } : { windows: [], ...extra, status: "error", message };
@@ -396,6 +397,27 @@
     };
   }
 
+  // src/balance.ts
+  var OUT_OF_CREDIT = "Out of credit";
+  var SYMBOLS = { USD: "$", CNY: "\xA5" };
+  var LOW_BELOW = { USD: 5, CNY: 35 };
+  var SEPARATOR = " \xB7 ";
+  var money = (currency, value) => SYMBOLS[currency] !== void 0 ? SYMBOLS[currency] + value.toFixed(2) : value.toFixed(2) + " " + currency;
+  var left = (info) => money(info.currency, info.total) + " left";
+  var formatBalance = (balance) => balance.infos.length === 0 && !balance.isAvailable ? OUT_OF_CREDIT : balance.infos.map(left).join(SEPARATOR);
+  var breakdown = (info) => [
+    ...info.granted !== void 0 ? ["granted " + money(info.currency, info.granted)] : [],
+    ...info.toppedUp !== void 0 ? ["topped up " + money(info.currency, info.toppedUp)] : []
+  ].join(SEPARATOR);
+  var breakdownText = (balance) => {
+    const parts = balance.infos.flatMap((info) => breakdown(info) === "" ? [] : [{ currency: info.currency, text: breakdown(info) }]);
+    return parts.length > 1 ? parts.map((p) => p.currency + ": " + p.text).join(" | ") : parts[0]?.text ?? "";
+  };
+  var toneForBalance = (balance) => {
+    if (!balance.isAvailable) return "failure";
+    return balance.infos.some((i) => LOW_BELOW[i.currency] !== void 0 && i.total < LOW_BELOW[i.currency]) ? "warning" : "neutral";
+  };
+
   // src/format.ts
   var MIN2 = 6e4;
   var HOUR = 60 * MIN2;
@@ -464,7 +486,8 @@
   });
   var addActions = [
     callback(CALLBACKS.add, "Add Claude Account\u2026", "plus.circle", { kind: "claude-code" }),
-    callback(CALLBACKS.add, "Add Codex Account\u2026", "plus.circle", { kind: "codex" })
+    callback(CALLBACKS.add, "Add Codex Account\u2026", "plus.circle", { kind: "codex" }),
+    callback(CALLBACKS.add, "Add DeepSeek Key\u2026", "key", { kind: "api-key", provider: "deepseek" })
   ];
   var removeAction = (account) => callback(CALLBACKS.remove, "Remove Account", "minus.circle", { id: account.handle.id });
   var refreshAction = (account) => callback(CALLBACKS.refresh, "Refresh", "arrow.clockwise", { id: account.handle.id });
@@ -472,7 +495,7 @@
   var emptyState = () => ({
     type: "EmptyState",
     title: "No accounts yet",
-    message: "Add a Claude Code or Codex account to see its rate-limit usage.",
+    message: "Add a Claude Code or Codex account to see its rate-limit usage, or a DeepSeek key to see its balance.",
     sfSymbol: "plus.circle",
     actions: addActions
   });
@@ -542,8 +565,9 @@
       case "loading":
         return "Loading\u2026";
       case "expired":
-        return expiredText(account);
+        return handle.kind === "api-key" ? KEY_REJECTED : expiredText(account);
       case "needsAuthorization":
+        if (handle.kind === "api-key") return "Leo needs Keychain access to use this key";
         return handle.kind === "claude-code" ? "Leo needs Keychain access to read this account" : "Leo needs access to read this account";
       case "error":
         return retryDetail(state) ?? (isOffline(state) ? machineName(handle) + " is offline" : clip(state.message ?? NO_DATA, MAX_LINE_CHARS));
@@ -559,6 +583,7 @@
   var leadingActions = (account) => {
     switch (account.state.status) {
       case "expired":
+        if (account.handle.kind === "api-key") return [];
         return [{ type: "copy", title: "Copy Sign-in Command", sfSymbol: "doc", text: signInCommand(account) }];
       case "needsAuthorization":
         return [callback(CALLBACKS.authorize, "Grant Access\u2026", "key", { id: account.handle.id })];
@@ -608,14 +633,51 @@
       ...help !== void 0 ? { help: clip(help, MAX_HELP_CHARS) } : {}
     };
   };
+  var balanceAccessory = ({ state }) => {
+    if (state.balance === void 0) return void 0;
+    switch (toneForBalance(state.balance)) {
+      case "failure":
+        return accessory("xmark.circle", OUT_OF_CREDIT, "failure");
+      case "warning":
+        return accessory("exclamationmark.triangle", "Low", "warning");
+      default:
+        return void 0;
+    }
+  };
+  var balanceSidebarAccessory = (account, nowMs) => account.state.status === "ok" ? balanceAccessory(account) : sidebarAccessory(account, nowMs);
+  var balanceSidebarGroup = (account, nowMs) => {
+    const { state } = account;
+    const line = state.balance !== void 0 && hasData(state) ? formatBalance(state.balance) : stateText(account);
+    const actions = [...leadingActions(account), refreshAction(account), ...addActions, removeAction(account)];
+    return group(account, [], clip(line ?? KIND_NAME[account.handle.kind], MAX_LINE_CHARS), actions, balanceSidebarAccessory(account, nowMs), "inline");
+  };
   var sidebarGroup = (account, nowMs) => {
+    if (account.handle.kind === "api-key") return balanceSidebarGroup(account, nowMs);
     const children = sidebarMeters(account.state.windows, nowMs, account.state.status === "stale");
     const text = children.length === 0 ? stateText(account) : void 0;
     const subtitle = clip(text ?? KIND_NAME[account.handle.kind], MAX_LINE_CHARS);
     const actions = [...leadingActions(account), refreshAction(account), ...addActions, removeAction(account)];
     return group(account, children, subtitle, actions, sidebarAccessory(account, nowMs), "inline");
   };
+  var balanceBreakdown = (account) => {
+    const text = account.state.balance === void 0 ? "" : breakdownText(account.state.balance);
+    return text === "" ? [] : [{ type: "Text", runs: [{ text, tone: "secondary" }] }];
+  };
+  var balanceFullGroup = (account, nowMs) => {
+    const { state } = account;
+    const total = state.balance !== void 0 && hasData(state) ? formatBalance(state.balance) : void 0;
+    const status = staleDetail(account) ?? (state.updatedAtMs !== void 0 && hasData(state) ? updatedAgo(state.updatedAtMs, nowMs) : stateText(account));
+    const subtitle = clip([total, status].filter((part) => part !== void 0).join(" \xB7 "), MAX_LINE_CHARS);
+    const actions = [
+      ...leadingActions(account),
+      refreshAction(account),
+      { type: "pushView", title: "Rename\u2026", sfSymbol: "tag", node: renameForm(account) },
+      callback(CALLBACKS.remove, "Remove", "minus.circle", { id: account.handle.id })
+    ];
+    return group(account, balanceBreakdown(account), subtitle, actions, balanceAccessory(account) ?? stateAccessory(state));
+  };
   var fullGroup = (account, nowMs) => {
+    if (account.handle.kind === "api-key") return balanceFullGroup(account, nowMs);
     const { state, handle } = account;
     const updated = state.updatedAtMs !== void 0 && state.windows.length > 0 ? updatedAgo(state.updatedAtMs, nowMs) : stateText(account);
     const where = machineOf(handle) !== void 0 ? machineOf(handle) + " \xB7 " + pathOf(handle) : pathOf(handle);

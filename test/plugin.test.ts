@@ -320,7 +320,7 @@ describe("empty state", () => {
       await stub.emit("activate", SECTION);
       const tree = stub.lastRender(SECTION) as { type: string; actions?: Array<{ type: string; id: string; title: string; payload?: unknown }> };
       expect(tree.type).toBe("EmptyState");
-      expect((tree.actions ?? []).map((a) => a.title)).toEqual(["Add Claude Account…", "Add Codex Account…"]);
+      expect((tree.actions ?? []).map((a) => a.title)).toEqual(["Add Claude Account…", "Add Codex Account…", "Add DeepSeek Key…"]);
       const action = tree.actions?.find((a) => a.title === title);
       expect(action?.type).toBe("callback");
       stub.queueAdd(kind, handle);

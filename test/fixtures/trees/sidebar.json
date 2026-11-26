@@ -60,6 +60,16 @@
       },
       {
         "type": "callback",
+        "id": "add",
+        "title": "Add DeepSeek Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "deepseek"
+        }
+      },
+      {
+        "type": "callback",
         "id": "remove",
         "title": "Remove Account",
         "sfSymbol": "minus.circle",
@@ -121,6 +131,16 @@
       },
       {
         "type": "callback",
+        "id": "add",
+        "title": "Add DeepSeek Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "deepseek"
+        }
+      },
+      {
+        "type": "callback",
         "id": "remove",
         "title": "Remove Account",
         "sfSymbol": "minus.circle",
@@ -175,6 +195,16 @@
         "sfSymbol": "plus.circle",
         "payload": {
           "kind": "codex"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add DeepSeek Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "deepseek"
         }
       },
       {
@@ -238,6 +268,16 @@
         "sfSymbol": "plus.circle",
         "payload": {
           "kind": "codex"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add DeepSeek Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "deepseek"
         }
       },
       {

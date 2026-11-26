@@ -1,8 +1,9 @@
-import type { Accessory, AccessoryColor, Action, Form } from "../sdk/leo";
+import type { Accessory, AccessoryColor, Action, Form, Text } from "../sdk/leo";
 import type { GroupNode, Handle, MeterNode, MeterTone, UsageNode, UsageRoot } from "./api";
+import { OUT_OF_CREDIT, breakdownText, formatBalance, toneForBalance } from "./balance";
 import { MAX_HELP_CHARS, MAX_LINE_CHARS, agoShort, clip, clockTime, percentText, resetsCompact, resetsIn, updatedAgo } from "./format";
 import type { Account } from "./poller";
-import { NO_DATA, OFFLINE, RATE_LIMITED, type AccountState } from "./state";
+import { KEY_REJECTED, NO_DATA, OFFLINE, RATE_LIMITED, hasData, type AccountState } from "./state";
 import { highestWindow, toneFor, worstTone } from "./tone";
 import type { UsageWindow } from "./window";
 
@@ -34,6 +35,7 @@ const callback = (id: string, title: string, sfSymbol: string, payload?: Record<
 const addActions: Action[] = [
   callback(CALLBACKS.add, "Add Claude Account…", "plus.circle", { kind: "claude-code" }),
   callback(CALLBACKS.add, "Add Codex Account…", "plus.circle", { kind: "codex" }),
+  callback(CALLBACKS.add, "Add DeepSeek Key…", "key", { kind: "api-key", provider: "deepseek" }),
 ];
 
 const removeAction = (account: Account): Action => callback(CALLBACKS.remove, "Remove Account", "minus.circle", { id: account.handle.id });
@@ -45,7 +47,7 @@ const accessory = (sfSymbol: string, text: string, color: AccessoryColor): Acces
 const emptyState = (): UsageRoot => ({
   type: "EmptyState",
   title: "No accounts yet",
-  message: "Add a Claude Code or Codex account to see its rate-limit usage.",
+  message: "Add a Claude Code or Codex account to see its rate-limit usage, or a DeepSeek key to see its balance.",
   sfSymbol: "plus.circle",
   actions: addActions,
 });
@@ -150,8 +152,9 @@ const stateText = (account: Account): string | undefined => {
     case "loading":
       return "Loading…";
     case "expired":
-      return expiredText(account);
+      return handle.kind === "api-key" ? KEY_REJECTED : expiredText(account);
     case "needsAuthorization":
+      if (handle.kind === "api-key") return "Leo needs Keychain access to use this key";
       return handle.kind === "claude-code"
         ? "Leo needs Keychain access to read this account"
         : "Leo needs access to read this account";
@@ -172,6 +175,7 @@ const signInCommand = (account: Account): string => {
 const leadingActions = (account: Account): Action[] => {
   switch (account.state.status) {
     case "expired":
+      if (account.handle.kind === "api-key") return []; // nothing to sign in to: the key must be added again
       return [{ type: "copy", title: "Copy Sign-in Command", sfSymbol: "doc", text: signInCommand(account) }];
     case "needsAuthorization":
       return [callback(CALLBACKS.authorize, "Grant Access…", "key", { id: account.handle.id })];
@@ -234,7 +238,32 @@ const sidebarAccessory = (account: Account, nowMs: number): Accessory | undefine
   };
 };
 
+/** Orange when low, red when out of credit; nothing while the balance is healthy or absent. */
+const balanceAccessory = ({ state }: Account): Accessory | undefined => {
+  if (state.balance === undefined) return undefined;
+  switch (toneForBalance(state.balance)) {
+    case "failure":
+      return accessory("xmark.circle", OUT_OF_CREDIT, "failure");
+    case "warning":
+      return accessory("exclamationmark.triangle", "Low", "warning");
+    default:
+      return undefined;
+  }
+};
+
+const balanceSidebarAccessory = (account: Account, nowMs: number): Accessory | undefined =>
+  account.state.status === "ok" ? balanceAccessory(account) : sidebarAccessory(account, nowMs);
+
+/** One line, no meter: the balance, or the state's own explanation when there is none. */
+const balanceSidebarGroup = (account: Account, nowMs: number): GroupNode => {
+  const { state } = account;
+  const line = state.balance !== undefined && hasData(state) ? formatBalance(state.balance) : stateText(account);
+  const actions = [...leadingActions(account), refreshAction(account), ...addActions, removeAction(account)];
+  return group(account, [], clip(line ?? KIND_NAME[account.handle.kind], MAX_LINE_CHARS), actions, balanceSidebarAccessory(account, nowMs), "inline");
+};
+
 const sidebarGroup = (account: Account, nowMs: number): GroupNode => {
+  if (account.handle.kind === "api-key") return balanceSidebarGroup(account, nowMs);
   const children = sidebarMeters(account.state.windows, nowMs, account.state.status === "stale");
   // Without meters the state explanation is the second line; with them the host hides the subtitle.
   const text = children.length === 0 ? stateText(account) : undefined;
@@ -243,7 +272,28 @@ const sidebarGroup = (account: Account, nowMs: number): GroupNode => {
   return group(account, children, subtitle, actions, sidebarAccessory(account, nowMs), "inline");
 };
 
+const balanceBreakdown = (account: Account): Text[] => {
+  const text = account.state.balance === undefined ? "" : breakdownText(account.state.balance);
+  return text === "" ? [] : [{ type: "Text", runs: [{ text, tone: "secondary" }] }];
+};
+
+/** The total leads the subtitle; granted and topped-up follow as a second line. */
+const balanceFullGroup = (account: Account, nowMs: number): GroupNode => {
+  const { state } = account;
+  const total = state.balance !== undefined && hasData(state) ? formatBalance(state.balance) : undefined;
+  const status = staleDetail(account) ?? (state.updatedAtMs !== undefined && hasData(state) ? updatedAgo(state.updatedAtMs, nowMs) : stateText(account));
+  const subtitle = clip([total, status].filter((part): part is string => part !== undefined).join(" · "), MAX_LINE_CHARS);
+  const actions: Action[] = [
+    ...leadingActions(account),
+    refreshAction(account),
+    { type: "pushView", title: "Rename…", sfSymbol: "tag", node: renameForm(account) },
+    callback(CALLBACKS.remove, "Remove", "minus.circle", { id: account.handle.id }),
+  ];
+  return group(account, balanceBreakdown(account), subtitle, actions, balanceAccessory(account) ?? stateAccessory(state));
+};
+
 const fullGroup = (account: Account, nowMs: number): GroupNode => {
+  if (account.handle.kind === "api-key") return balanceFullGroup(account, nowMs);
   const { state, handle } = account;
   const updated = state.updatedAtMs !== undefined && state.windows.length > 0 ? updatedAgo(state.updatedAtMs, nowMs) : stateText(account);
   const where = machineOf(handle) !== undefined ? machineOf(handle) + " · " + pathOf(handle) : pathOf(handle);
