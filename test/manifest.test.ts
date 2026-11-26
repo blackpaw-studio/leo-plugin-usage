@@ -8,8 +8,12 @@ describe("manifest", () => {
   });
 
   it("lists each credential kind's bound host in network", () => {
-    expect(manifest.permissions.credentials).toEqual(["claude-code", "codex"]);
-    expect(manifest.permissions.network).toEqual(expect.arrayContaining(["api.anthropic.com", "chatgpt.com"]));
+    expect(manifest.permissions.credentials).toEqual([
+      "claude-code",
+      "codex",
+      { kind: "api-key", provider: "deepseek", label: "DeepSeek", host: "api.deepseek.com" },
+    ]);
+    expect(manifest.permissions.network).toEqual(expect.arrayContaining(["api.anthropic.com", "chatgpt.com", "api.deepseek.com"]));
     expect(manifest.permissions.secrets).toBe(true);
   });
 
@@ -19,8 +23,14 @@ describe("manifest", () => {
     expect(pkg.scripts.build).not.toContain("macos/");
   });
 
-  it("contributes the sidebar section and the four commands", () => {
+  it("binds every api-key host to the network allowlist", () => {
+    const keys = manifest.permissions.credentials.filter((c): c is Exclude<typeof c, string> => typeof c !== "string");
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) expect(manifest.permissions.network).toContain(key.host);
+  });
+
+  it("contributes the sidebar section and the commands", () => {
     expect(manifest.contributes.sidebarSections).toEqual([{ id: "usage", title: "Usage" }]);
-    expect(manifest.contributes.commands.map((c) => c.id)).toEqual(["show", "add-claude", "add-codex", "refresh"]);
+    expect(manifest.contributes.commands.map((c) => c.id)).toEqual(["show", "add-claude", "add-codex", "add-deepseek", "refresh"]);
   });
 });

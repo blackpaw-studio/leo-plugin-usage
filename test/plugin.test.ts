@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createPlugin } from "../src/plugin";
-import { CLAUDE_URL, CODEX_URL } from "../src/poller";
-import type { GroupNode, Handle } from "../src/api";
+import { CLAUDE_URL, CODEX_URL, DEEPSEEK_URL } from "../src/poller";
+import type { ApiKeyHandle, GroupNode, Handle } from "../src/api";
 import type { SlotID } from "../sdk/leo";
 import claudeFull from "./fixtures/claude-full.json";
 import claudePartial from "./fixtures/claude-partial.json";
@@ -125,6 +125,57 @@ describe("adding accounts", () => {
     await stub.emit("activate", SECTION);
     await stub.emit("callback", "add", { kind: "bogus" });
     expect(stub.credentialCalls.filter((c) => c.startsWith("add"))).toEqual([]);
+  });
+});
+
+describe("adding a DeepSeek key", () => {
+  const key: ApiKeyHandle = { id: "d1", kind: "api-key", provider: "deepseek", name: "DeepSeek" };
+  const balance = { is_available: true, balance_infos: [{ currency: "USD", total_balance: "12.40", granted_balance: "2.40", topped_up_balance: "10.00" }] };
+
+  it.each([
+    ["the add-deepseek command", (stub: ReturnType<typeof boot>) => stub.emit("command", "add-deepseek", { kind: "palette", commandID: "add-deepseek" })],
+    ["the sidebar's Add DeepSeek Key callback", (stub: ReturnType<typeof boot>) => stub.emit("callback", "add", { kind: "api-key", provider: "deepseek" })],
+  ])("%s asks the host synchronously for an api-key, then polls the balance", async (_name, run) => {
+    const stub = boot();
+    stub.queueAddApiKey("deepseek", key);
+    stub.route("GET", DEEPSEEK_URL, { body: balance });
+    await stub.emit("activate", SECTION);
+    await run(stub);
+    expect(stub.credentialCalls).toContain("add:api-key:deepseek"); // the stub rejects gestureRequired after any await
+    expect(stub.fetches.map((f) => [f.url, f.credential])).toEqual([[DEEPSEEK_URL, "d1"]]);
+    expect(groupsOf(stub.lastRender(SECTION))).toMatchObject([{ title: "DeepSeek", subtitle: "$12.40 left" }]);
+  });
+
+  it("confirms in the palette, and a cancelled sheet changes nothing", async () => {
+    const stub = boot();
+    stub.queueAddApiKey("deepseek", key, null);
+    stub.route("GET", DEEPSEEK_URL, { body: balance });
+    await stub.emit("activate", SECTION);
+    const slot: SlotID = { kind: "palette", commandID: "add-deepseek" };
+    await stub.emit("command", "add-deepseek", slot);
+    expect(stub.lastRender(slot)).toMatchObject({ type: "EmptyState", title: "Added DeepSeek" });
+    stub.setCredentials([]);
+    const cancelled: SlotID = { kind: "palette", commandID: "add-deepseek-2" };
+    await stub.emit("command", "add-deepseek", cancelled);
+    expect(stub.lastRender(cancelled)).toMatchObject({ title: "No account added" });
+  });
+
+  it("ignores an add payload naming a provider the plugin does not know", async () => {
+    const stub = boot();
+    await stub.emit("activate", SECTION);
+    await stub.emit("callback", "add", { kind: "api-key", provider: "openrouter" });
+    await stub.emit("callback", "add", { kind: "api-key" });
+    expect(stub.credentialCalls.filter((c) => c.startsWith("add"))).toEqual([]);
+  });
+
+  it("removing the key removes the account", async () => {
+    const stub = boot();
+    stub.setCredentials([key]);
+    stub.route("GET", DEEPSEEK_URL, { body: balance });
+    await stub.emit("activate", SECTION);
+    await stub.emit("callback", "remove", { id: "d1" });
+    expect(stub.credentialCalls).toContain("remove:d1");
+    expect(groupsOf(stub.lastRender(SECTION))).toHaveLength(0);
   });
 });
 

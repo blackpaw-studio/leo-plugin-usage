@@ -735,11 +735,19 @@
     show: "show",
     addClaude: "add-claude",
     addCodex: "add-codex",
+    addDeepSeek: "add-deepseek",
     refresh: "refresh"
   };
   var KINDS = ["claude-code", "codex"];
+  var PROVIDERS2 = ["deepseek"];
+  var DEEPSEEK = { kind: "api-key", provider: "deepseek" };
   var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
   var asKind = (v) => KINDS.find((k) => k === v) ?? null;
+  var asRequest = (body) => {
+    if (body.kind === "api-key") return PROVIDERS2.find((p) => p === body.provider) !== void 0 ? { kind: "api-key", provider: String(body.provider) } : null;
+    const kind = asKind(body.kind);
+    return kind ? { kind } : null;
+  };
   var str = (v) => typeof v === "string" ? v : null;
   var note = (title, message, sfSymbol) => ({
     type: "EmptyState",
@@ -780,11 +788,12 @@
         return void 0;
       }
     };
-    const addAccount = async (kind, slot) => {
-      const pending = leo2.credentials.add(kind);
+    const added = (handle) => handle.kind === "api-key" ? note("Added " + handle.name, "API key", "checkmark.circle.fill") : note("Added " + handle.label, handle.path, "checkmark.circle.fill");
+    const addAccount = async (request, slot) => {
+      const pending = request.kind === "api-key" ? leo2.credentials.add("api-key", { provider: request.provider }) : leo2.credentials.add(request.kind);
       const handle = await pending;
       if (slot?.kind === "palette") {
-        leo2.render(slot, handle ? note("Added " + handle.label, handle.path, "checkmark.circle.fill") : note("No account added", void 0, "xmark.circle"));
+        leo2.render(slot, handle ? added(handle) : note("No account added", void 0, "xmark.circle"));
       }
       if (!handle) return;
       await poller.sync();
@@ -803,9 +812,11 @@
     const command = (id, slot) => {
       switch (id) {
         case COMMANDS.addClaude:
-          return addAccount("claude-code", slot);
+          return addAccount({ kind: "claude-code" }, slot);
         case COMMANDS.addCodex:
-          return addAccount("codex", slot);
+          return addAccount({ kind: "codex" }, slot);
+        case COMMANDS.addDeepSeek:
+          return addAccount(DEEPSEEK, slot);
         case COMMANDS.show:
           return showUsage(slot);
         case COMMANDS.refresh:
@@ -832,8 +843,8 @@
       const body = isObj(payload) ? payload : {};
       switch (id) {
         case CALLBACKS.add: {
-          const kind = asKind(body.kind);
-          return kind ? addAccount(kind).then(() => null) : Promise.resolve(null);
+          const request = asRequest(body);
+          return request ? addAccount(request).then(() => null) : Promise.resolve(null);
         }
         case CALLBACKS.authorize: {
           const target = str(body.id);

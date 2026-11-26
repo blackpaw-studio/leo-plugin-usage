@@ -1,5 +1,5 @@
 import type { CallbackResult, JSONValue, SlotID } from "../sdk/leo";
-import type { CredentialKind, LeoV2, UsageRoot } from "./api";
+import type { CredentialKind, Handle, LeoV2, UsageRoot } from "./api";
 import type { Clock } from "./clock";
 import { createPoller } from "./poller";
 import { CALLBACKS, fullRoot, sidebarRoot } from "./views";
@@ -9,13 +9,24 @@ export const COMMANDS = {
   show: "show",
   addClaude: "add-claude",
   addCodex: "add-codex",
+  addDeepSeek: "add-deepseek",
   refresh: "refresh",
 } as const;
 
 const KINDS: readonly CredentialKind[] = ["claude-code", "codex"];
+/** What `credentials.add` is asked for: a usage account kind, or an API key for one of the manifest's providers. */
+type AddRequest = { kind: CredentialKind } | { kind: "api-key"; provider: string };
+
+const PROVIDERS: readonly string[] = ["deepseek"];
+const DEEPSEEK: AddRequest = { kind: "api-key", provider: "deepseek" };
 
 const isObj = (v: unknown): v is { [key: string]: JSONValue } => typeof v === "object" && v !== null && !Array.isArray(v);
 const asKind = (v: unknown): CredentialKind | null => KINDS.find((k) => k === v) ?? null;
+const asRequest = (body: { [key: string]: JSONValue }): AddRequest | null => {
+  if (body.kind === "api-key") return PROVIDERS.find((p) => p === body.provider) !== undefined ? { kind: "api-key", provider: String(body.provider) } : null;
+  const kind = asKind(body.kind);
+  return kind ? { kind } : null;
+};
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
 const note = (title: string, message?: string, sfSymbol?: string): UsageRoot => ({
@@ -68,12 +79,15 @@ export function createPlugin(leo: LeoV2, clock: Clock): void {
       }
     };
 
+  const added = (handle: Handle): UsageRoot =>
+    handle.kind === "api-key" ? note("Added " + handle.name, "API key", "checkmark.circle.fill") : note("Added " + handle.label, handle.path, "checkmark.circle.fill");
+
   /** Gesture-only: `credentials.add` must be the first host call, before any await. */
-  const addAccount = async (kind: CredentialKind, slot?: SlotID): Promise<void> => {
-    const pending = leo.credentials.add(kind);
+  const addAccount = async (request: AddRequest, slot?: SlotID): Promise<void> => {
+    const pending: Promise<Handle | null> = request.kind === "api-key" ? leo.credentials.add("api-key", { provider: request.provider }) : leo.credentials.add(request.kind);
     const handle = await pending;
     if (slot?.kind === "palette") {
-      leo.render(slot, handle ? note("Added " + handle.label, handle.path, "checkmark.circle.fill") : note("No account added", undefined, "xmark.circle"));
+      leo.render(slot, handle ? added(handle) : note("No account added", undefined, "xmark.circle"));
     }
     if (!handle) return;
     await poller.sync();
@@ -96,9 +110,11 @@ export function createPlugin(leo: LeoV2, clock: Clock): void {
   const command = (id: string, slot?: SlotID): Promise<void> => {
     switch (id) {
       case COMMANDS.addClaude:
-        return addAccount("claude-code", slot);
+        return addAccount({ kind: "claude-code" }, slot);
       case COMMANDS.addCodex:
-        return addAccount("codex", slot);
+        return addAccount({ kind: "codex" }, slot);
+      case COMMANDS.addDeepSeek:
+        return addAccount(DEEPSEEK, slot);
       case COMMANDS.show:
         return showUsage(slot);
       case COMMANDS.refresh:
@@ -130,8 +146,8 @@ export function createPlugin(leo: LeoV2, clock: Clock): void {
     const body = isObj(payload) ? payload : {};
     switch (id) {
       case CALLBACKS.add: {
-        const kind = asKind(body.kind);
-        return kind ? addAccount(kind).then(() => null) : Promise.resolve(null);
+        const request = asRequest(body);
+        return request ? addAccount(request).then(() => null) : Promise.resolve(null);
       }
       case CALLBACKS.authorize: {
         const target = str(body.id);
