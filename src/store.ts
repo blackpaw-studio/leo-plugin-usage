@@ -1,9 +1,12 @@
 import type { LeoV2 } from "./api";
+import type { Balance } from "./parse/deepseek";
 import { finiteNumber, isRecord, type UsageWindow } from "./window";
 
 /** Last good reading of one account. */
 export interface Snapshot {
   windows: UsageWindow[];
+  /** Balance accounts only. */
+  balance?: Balance;
   updatedAtMs: number;
 }
 
@@ -45,6 +48,21 @@ const readWindow = (v: unknown): UsageWindow[] => {
   return [resetsAtMs === undefined ? base : { ...base, resetsAtMs }];
 };
 
+const MAX_BALANCES = 8;
+
+const readBalance = (v: unknown): Balance[] => {
+  if (!isRecord(v) || typeof v.isAvailable !== "boolean" || !Array.isArray(v.infos)) return [];
+  const infos = v.infos.slice(0, MAX_BALANCES).flatMap((i): Balance["infos"] => {
+    if (!isRecord(i) || typeof i.currency !== "string" || i.currency === "" || i.currency.length > 8) return [];
+    const total = finiteNumber(i.total);
+    if (total === undefined) return [];
+    const granted = finiteNumber(i.granted);
+    const toppedUp = finiteNumber(i.toppedUp);
+    return [{ currency: i.currency, total, ...(granted !== undefined ? { granted } : {}), ...(toppedUp !== undefined ? { toppedUp } : {}) }];
+  });
+  return [{ isAvailable: v.isAvailable, infos }];
+};
+
 const readOutcome = (v: unknown): StoredOutcome[] => {
   if (!isRecord(v) || typeof v.status !== "string" || !STORED_STATUSES.has(v.status)) return [];
   const status = v.status as StoredStatus;
@@ -54,7 +72,9 @@ const readOutcome = (v: unknown): StoredOutcome[] => {
 const readSnapshot = (v: unknown): Snapshot[] => {
   if (!isRecord(v) || !Array.isArray(v.windows)) return [];
   const updatedAtMs = finiteNumber(v.updatedAtMs);
-  return updatedAtMs === undefined ? [] : [{ windows: v.windows.flatMap(readWindow), updatedAtMs }];
+  if (updatedAtMs === undefined) return [];
+  const balance = readBalance(v.balance)[0];
+  return [{ windows: v.windows.flatMap(readWindow), ...(balance ? { balance } : {}), updatedAtMs }];
 };
 
 /** Keeps only well-formed entries; the stored value may come from an older or damaged version. */

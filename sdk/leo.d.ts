@@ -1,3 +1,6 @@
+// NOTE: the `api-key` credential kind (permissions.credentials object form, credentials.add("api-key", {provider}),
+// the ApiKeyHandle {id, kind, provider, name}) is NOT in this file; it is written by hand in src/api.ts from
+// leoterm's docs/plans/2026-11-25-plugin-api-key-credentials.md until Leo's SDK ships it. Re-vendor then.
 // NOTE: the credential handle's optional `machine` (remote accounts) is ahead of the vendored leoterm commit below;
 // the plugin's local copy lives in src/api.ts. Re-vendor once leoterm's feat/remote-plugin-credentials lands.
 // Vendored from blackpaw-studio/leoterm@8a1fc50b9 plugins/sdk/leo.d.ts — do not edit; re-vendor

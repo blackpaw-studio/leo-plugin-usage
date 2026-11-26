@@ -1,5 +1,5 @@
 import type { Accessory, AccessoryColor, Action, Form } from "../sdk/leo";
-import type { CredentialKind, GroupNode, MeterNode, MeterTone, UsageNode, UsageRoot } from "./api";
+import type { GroupNode, Handle, MeterNode, MeterTone, UsageNode, UsageRoot } from "./api";
 import { MAX_HELP_CHARS, MAX_LINE_CHARS, agoShort, clip, clockTime, percentText, resetsCompact, resetsIn, updatedAgo } from "./format";
 import type { Account } from "./poller";
 import { NO_DATA, OFFLINE, RATE_LIMITED, type AccountState } from "./state";
@@ -16,9 +16,11 @@ export const CALLBACKS = {
 } as const;
 
 // Every symbol must be on the host allowlist (LeoPluginSymbolAllowlist.swift); test/symbols.test.ts enforces it.
-const KIND_SYMBOL: Record<CredentialKind, string> = { "claude-code": "sparkle", codex: "terminal" };
-const KIND_NAME: Record<CredentialKind, string> = { "claude-code": "Claude Code", codex: "Codex" };
-const KIND_COMMAND: Record<CredentialKind, string> = { "claude-code": "claude", codex: "codex" };
+const KIND_SYMBOL: Record<Handle["kind"], string> = { "claude-code": "sparkle", codex: "terminal", "api-key": "network" };
+const KIND_NAME: Record<Handle["kind"], string> = { "claude-code": "Claude Code", codex: "Codex", "api-key": "API key" };
+/** Where the account lives, for the full view: the config directory, or nothing for a pasted key. */
+const pathOf = (handle: Handle): string => (handle.kind === "api-key" ? "" : handle.path);
+const machineOf = (handle: Handle): string | undefined => (handle.kind === "api-key" ? undefined : handle.machine);
 const HEADER_SYMBOL = "speedometer";
 
 const callback = (id: string, title: string, sfSymbol: string, payload?: Record<string, string>): Action => ({
@@ -134,12 +136,12 @@ const retryDetail = (state: AccountState): string | undefined =>
 
 const isOffline = (state: AccountState): boolean => state.message === OFFLINE;
 
-const machineName = (handle: Account["handle"]): string => handle.machine ?? "This machine";
+const machineName = (handle: Handle): string => machineOf(handle) ?? "This machine";
 
 const expiredText = ({ handle }: Account): string =>
   "Token expired — use this account in " +
   KIND_NAME[handle.kind] +
-  (handle.machine !== undefined ? " (on " + handle.machine + ")" : "") +
+  (machineOf(handle) !== undefined ? " (on " + machineOf(handle) + ")" : "") +
   " to renew";
 
 const stateText = (account: Account): string | undefined => {
@@ -161,7 +163,8 @@ const stateText = (account: Account): string | undefined => {
 };
 
 const signInCommand = (account: Account): string => {
-  const { kind, path } = account.handle;
+  const { kind } = account.handle;
+  const path = pathOf(account.handle);
   return kind === "claude-code" ? "CLAUDE_CONFIG_DIR=" + path + " claude" : "CODEX_HOME=" + path + " codex login";
 };
 
@@ -243,7 +246,7 @@ const sidebarGroup = (account: Account, nowMs: number): GroupNode => {
 const fullGroup = (account: Account, nowMs: number): GroupNode => {
   const { state, handle } = account;
   const updated = state.updatedAtMs !== undefined && state.windows.length > 0 ? updatedAgo(state.updatedAtMs, nowMs) : stateText(account);
-  const where = handle.machine !== undefined ? handle.machine + " · " + handle.path : handle.path;
+  const where = machineOf(handle) !== undefined ? machineOf(handle) + " · " + pathOf(handle) : pathOf(handle);
   const subtitle = clip(updated === undefined ? where : where + " · " + updated, MAX_LINE_CHARS);
   const detail = staleDetail(account);
   return group(

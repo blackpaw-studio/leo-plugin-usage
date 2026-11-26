@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createPoller, CLAUDE_URL, CODEX_URL, POLL_INTERVAL_SEC } from "../src/poller";
-import type { Handle } from "../src/api";
+import { createPoller, CLAUDE_URL, CODEX_URL, DEEPSEEK_URL, POLL_INTERVAL_SEC } from "../src/poller";
+import type { ApiKeyHandle, Handle } from "../src/api";
 import { OFFLINE } from "../src/state";
 import claudeFull from "./fixtures/claude-full.json";
 import codexFull from "./fixtures/codex-full.json";
@@ -9,6 +9,9 @@ import { createStubLeo } from "./stubLeo";
 const claude: Handle = { id: "c1", kind: "claude-code", label: ".claude-work", path: "~/.claude-work" };
 const claude2: Handle = { id: "c2", kind: "claude-code", label: ".claude", path: "~/.claude" };
 const codex: Handle = { id: "x1", kind: "codex", label: ".codex", path: "~/.codex" };
+
+const deepseek: ApiKeyHandle = { id: "d1", kind: "api-key", provider: "deepseek", name: "DeepSeek" };
+const balanceBody = { is_available: true, balance_infos: [{ currency: "USD", total_balance: "12.40", granted_balance: "2.40", topped_up_balance: "10.00" }] };
 
 const setup = (handles: Handle[]) => {
   const stub = createStubLeo();
@@ -494,5 +497,86 @@ describe("restart recovery of a backed-off account", () => {
     ctx.stub.clock.advance(1);
     await ctx.poller.refresh();
     expect(ctx.stub.fetches).toHaveLength(1);
+  });
+});
+
+describe("DeepSeek balance account", () => {
+  it("fetches /user/balance with its credential id and no Authorization header, and parses the balance", async () => {
+    const { stub, poller } = setup([deepseek]);
+    stub.route("GET", DEEPSEEK_URL, { body: balanceBody });
+    await poller.sync();
+    await poller.refresh();
+    expect(DEEPSEEK_URL).toBe("https://api.deepseek.com/user/balance");
+    expect(stub.fetches.map((f) => [f.url, f.credential])).toEqual([[DEEPSEEK_URL, "d1"]]);
+    expect(Object.keys(stub.fetches[0].headers).map((h) => h.toLowerCase())).not.toContain("authorization");
+    expect(stateOf(poller, "d1")).toMatchObject({ status: "ok", windows: [], balance: { isAvailable: true, infos: [{ currency: "USD", total: 12.4 }] } });
+  });
+
+  it("is labelled by the name the user gave the key", async () => {
+    const { poller } = setup([{ ...deepseek, name: "Work DeepSeek" }]);
+    await poller.sync();
+    expect(poller.accounts()[0].label).toBe("Work DeepSeek");
+  });
+
+  it("polls alongside Claude and Codex accounts, one request at a time, in list order", async () => {
+    const { stub, poller } = setup([claude, deepseek, codex]);
+    stub.route("GET", CLAUDE_URL, { body: claudeFull });
+    stub.route("GET", DEEPSEEK_URL, { body: balanceBody });
+    stub.route("GET", CODEX_URL, { body: codexFull });
+    await poller.sync();
+    await poller.refresh();
+    expect(stub.fetches.map((f) => f.credential)).toEqual(["c1", "d1", "x1"]);
+    expect(stub.maxInFlight).toBe(1);
+  });
+
+  it("a 401 reads as expired and backs off five minutes", async () => {
+    const { stub, poller } = setup([deepseek]);
+    stub.route("GET", DEEPSEEK_URL, { status: 401, body: {} });
+    await poller.sync();
+    await poller.refresh();
+    expect(stateOf(poller, "d1")).toMatchObject({ status: "expired", nextAttemptAtMs: stub.clock.now() + 5 * MIN });
+  });
+
+  it("a 429 keeps the last balance stale and honours the rate-limit backoff", async () => {
+    const { stub, poller } = setup([deepseek]);
+    stub.route("GET", DEEPSEEK_URL, { body: balanceBody }, { status: 429, headers: { "retry-after": "600" }, body: {} });
+    await poller.sync();
+    await poller.refresh();
+    await stub.tick(5 * 60);
+    await poller.refresh({ manual: true, bypassBackoff: ["d1"], ids: ["d1"] });
+    expect(stateOf(poller, "d1")).toMatchObject({ status: "stale", message: "Rate limited", balance: { isAvailable: true } });
+    const wait = (stateOf(poller, "d1")?.nextAttemptAtMs ?? 0) - stub.clock.now();
+    expect(wait).toBe(10 * MIN);
+  });
+
+  it("an unreadable body is a failure, not a balance", async () => {
+    const { stub, poller } = setup([deepseek]);
+    stub.route("GET", DEEPSEEK_URL, { body: { nope: true } });
+    await poller.sync();
+    await poller.refresh();
+    expect(stateOf(poller, "d1")).toMatchObject({ status: "error", message: "Unreadable response" });
+  });
+
+  it("an api-key provider the plugin has no endpoint for is never fetched", async () => {
+    const { stub, poller } = setup([{ id: "o1", kind: "api-key", provider: "openrouter", name: "OpenRouter" }]);
+    await poller.sync();
+    await poller.refresh();
+    expect(stub.fetches).toEqual([]);
+    expect(stateOf(poller, "o1")).toMatchObject({ status: "error", message: "Unsupported account" });
+  });
+
+  it("restores the last balance after a restart, and a restart inside a backoff shows it stale", async () => {
+    const { stub, poller } = setup([deepseek]);
+    stub.route("GET", DEEPSEEK_URL, { body: balanceBody }, { status: 500, body: {} });
+    await poller.sync();
+    await poller.refresh();
+    const fresh = createPoller(stub.leo, stub.clock, () => {});
+    await fresh.sync();
+    expect(fresh.accounts()[0].state).toMatchObject({ status: "ok", balance: { infos: [{ currency: "USD", total: 12.4, granted: 2.4, toppedUp: 10 }] } });
+    await stub.tick(5 * 60);
+    await poller.refresh({ manual: true, bypassBackoff: ["d1"], ids: ["d1"] });
+    const afterFailure = createPoller(stub.leo, stub.clock, () => {});
+    await afterFailure.sync();
+    expect(afterFailure.accounts()[0].state).toMatchObject({ status: "stale", balance: { isAvailable: true } });
   });
 });

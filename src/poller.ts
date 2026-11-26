@@ -1,27 +1,40 @@
 import type { TimerHandle } from "../sdk/leo";
-import type { CredentialKind, Handle, LeoV2 } from "./api";
+import type { Handle, LeoV2 } from "./api";
 import type { Clock } from "./clock";
 import { parseClaude } from "./parse/claude";
 import { parseCodex } from "./parse/codex";
+import { parseDeepSeekBalance } from "./parse/deepseek";
 import { BYPASS_INTERVAL_MS, FRESH_MS, MANUAL_FRESH_MS, mergeRefresh, type RefreshOptions } from "./refresh";
 import { MAX_RETRY_MS, headerValue, isThrottle, parseRetryAfter, throttleDelayMs } from "./retry";
-import { initialState, isDue, isFresh, reduce, type AccountState, type Outcome } from "./state";
+import { hasData, initialState, isDue, isFresh, reduce, type AccountState, type Outcome } from "./state";
 import { loadPersisted, savePersisted, type Persisted, type StoredOutcome } from "./store";
-import type { UsageWindow } from "./window";
 
 export const CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage";
 export const CODEX_URL = "https://chatgpt.com/backend-api/wham/usage";
+export const DEEPSEEK_URL = "https://api.deepseek.com/user/balance";
 export const POLL_INTERVAL_SEC = 300;
+export const UNSUPPORTED = "Unsupported account";
 
 interface Provider {
   url: string;
-  parse(body: unknown): UsageWindow[];
+  /** Turns a 200 body into a successful outcome; throws when the body is not what the endpoint documents. */
+  read(body: unknown): Outcome;
 }
 
-const PROVIDERS: Record<CredentialKind, Provider> = {
-  "claude-code": { url: CLAUDE_URL, parse: parseClaude },
-  codex: { url: CODEX_URL, parse: parseCodex },
+const readDeepSeek = (body: unknown): Outcome => {
+  const balance = parseDeepSeekBalance(body);
+  if (balance === undefined) throw new Error("not a balance response");
+  return { kind: "balance", balance };
 };
+
+/** Keyed by `providerKey`: the credential kind, or `api-key:<provider>` for pasted keys. */
+const PROVIDERS: Readonly<Record<string, Provider>> = {
+  "claude-code": { url: CLAUDE_URL, read: (body) => ({ kind: "ok", windows: parseClaude(body) }) },
+  codex: { url: CODEX_URL, read: (body) => ({ kind: "ok", windows: parseCodex(body) }) },
+  "api-key:deepseek": { url: DEEPSEEK_URL, read: readDeepSeek },
+};
+
+export const providerKey = (handle: Handle): string => (handle.kind === "api-key" ? "api-key:" + handle.provider : handle.kind);
 
 export interface Account {
   handle: Handle;
@@ -44,19 +57,21 @@ export interface Poller {
 }
 
 /** The host label is the directory basename (".codex"); drop one leading dot for display. */
-export const defaultLabel = (handle: Handle): string => (handle.label.startsWith(".") ? handle.label.slice(1) : handle.label);
+export const defaultLabel = (handle: Handle): string =>
+  handle.kind === "api-key" ? handle.name : handle.label.startsWith(".") ? handle.label.slice(1) : handle.label;
 
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 async function fetchOutcome(leo: LeoV2, handle: Handle, nowMs: number): Promise<Outcome> {
-  const provider = PROVIDERS[handle.kind];
+  const provider = PROVIDERS[providerKey(handle)];
+  if (provider === undefined) return { kind: "failed", message: UNSUPPORTED };
   try {
     const res = await leo.fetch(provider.url, { credential: handle.id, headers: { Accept: "application/json" } });
     if (res.status === 401) return { kind: "unauthorized" };
     if (res.status === 429) return { kind: "rateLimited", retryAfterMs: parseRetryAfter(headerValue(res.headers, "retry-after"), nowMs) };
     if (res.status !== 200) return { kind: "failed", message: "HTTP " + res.status };
     try {
-      return { kind: "ok", windows: provider.parse(JSON.parse(res.body)) };
+      return provider.read(JSON.parse(res.body));
     } catch {
       return { kind: "failed", message: "Unreadable response" };
     }
@@ -80,7 +95,7 @@ const restoreOutcome = (state: AccountState, outcome: StoredOutcome | undefined)
   if (!outcome) return state;
   const message = outcome.message === undefined ? {} : { message: outcome.message };
   if (outcome.status === "expired") return { status: "expired", windows: [], nextAttemptAtMs: state.nextAttemptAtMs };
-  return state.windows.length > 0 ? { ...state, ...message, status: "stale" } : { ...state, ...message, status: "error" };
+  return hasData(state) ? { ...state, ...message, status: "stale" } : { ...state, ...message, status: "error" };
 };
 
 export function createPoller(leo: LeoV2, clock: Clock, onChange: () => void): Poller {
@@ -99,8 +114,13 @@ export function createPoller(leo: LeoV2, clock: Clock, onChange: () => void): Po
       labels: Object.fromEntries(Object.entries(base.labels).filter(([id]) => entries.some((e) => e.handle.id === id))),
       snapshots: Object.fromEntries(
         entries.flatMap((e) =>
-          e.state.windows.length > 0 && e.state.updatedAtMs !== undefined
-            ? [[e.handle.id, { windows: [...e.state.windows], updatedAtMs: e.state.updatedAtMs }] as const]
+          hasData(e.state) && e.state.updatedAtMs !== undefined
+            ? [
+                [
+                  e.handle.id,
+                  { windows: [...e.state.windows], ...(e.state.balance ? { balance: e.state.balance } : {}), updatedAtMs: e.state.updatedAtMs },
+                ] as const,
+              ]
             : [],
         ),
       ),
@@ -118,7 +138,9 @@ export function createPoller(leo: LeoV2, clock: Clock, onChange: () => void): Po
   const restore = (handle: Handle, saved: Persisted): AccountState => {
     const snap = saved.snapshots[handle.id];
     const saidAt = saved.nextAttempts[handle.id];
-    const base: AccountState = snap ? { status: "ok", windows: snap.windows, updatedAtMs: snap.updatedAtMs } : initialState();
+    const base: AccountState = snap
+      ? { status: "ok", windows: snap.windows, ...(snap.balance ? { balance: snap.balance } : {}), updatedAtMs: snap.updatedAtMs }
+      : initialState();
     if (saidAt === undefined || saidAt <= clock.now()) return base; // a backoff that already ended restores nothing
     // A time saved under a skewed clock must not park the account for longer than any real backoff.
     const nextAttemptAtMs = Math.min(saidAt, clock.now() + MAX_RETRY_MS);

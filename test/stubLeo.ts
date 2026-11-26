@@ -44,7 +44,7 @@ import type {
   TimerHandle,
   UsageSnapshot,
 } from "../sdk/leo";
-import type { CredentialKind, EventsV2, Handle, LeoV2, UsageFetchInit, UsageRoot } from "../src/api";
+import type { AccountHandle, ApiKeyHandle, CredentialKind, EventsV2, Handle, LeoV2, UsageFetchInit, UsageRoot } from "../src/api";
 import type { Clock } from "../src/clock";
 
 export interface StubResponse {
@@ -108,7 +108,9 @@ export interface StubLeo {
   readonly usageReads: readonly AgentRef[];
   emit<E extends keyof EventsV2>(event: E, ...args: Parameters<EventsV2[E]>): Promise<Awaited<ReturnType<EventsV2[E]>> | undefined>;
   /** What the user would pick in the next `credentials.add(kind)` panel; `null` cancels. Queued per kind. */
-  queueAdd(kind: CredentialKind, ...picks: Array<Handle | null>): void;
+  queueAdd(kind: CredentialKind, ...picks: Array<AccountHandle | null>): void;
+  /** Same for `credentials.add("api-key", {provider})`; queued per provider. */
+  queueAddApiKey(provider: string, ...picks: Array<ApiKeyHandle | null>): void;
   /** Handles `credentials.list()` returns. */
   setCredentials(handles: readonly Handle[]): void;
   /** Make the next `credentials.list()` reject with this message. */
@@ -187,7 +189,7 @@ export function createStubLeo(startMs: number = START_MS): StubLeo {
 
   const credentialCalls: string[] = [];
   let handles: Handle[] = [];
-  const addQueues = new Map<CredentialKind, Array<Handle | null>>();
+  const addQueues = new Map<string, Array<Handle | null>>();
   let authorizeFailure: string | null = null;
   let listFailure: string | null = null;
   let gestureDepth = 0;
@@ -206,13 +208,16 @@ export function createStubLeo(startMs: number = START_MS): StubLeo {
 
   const leo: LeoV2 = {
     credentials: {
-      add: async (kind) => {
+      add: (async (kind: CredentialKind | "api-key", options?: { provider: string }) => {
         requireGesture();
-        credentialCalls.push("add:" + kind);
-        const pick = addQueues.get(kind)?.shift() ?? null;
+        // The host's rule: `provider` is required for api-key and forbidden for the account kinds.
+        if (kind === "api-key" ? typeof options?.provider !== "string" : options !== undefined) throw new Error("credentialPermissionDenied");
+        const queueKey = kind === "api-key" ? "api-key:" + options?.provider : kind;
+        credentialCalls.push("add:" + queueKey);
+        const pick = addQueues.get(queueKey)?.shift() ?? null;
         if (pick) handles = [...handles.filter((h) => h.id !== pick.id), pick];
         return pick;
-      },
+      }) as LeoV2["credentials"]["add"],
       authorize: async (id) => {
         requireGesture();
         credentialCalls.push("authorize:" + id);
@@ -329,6 +334,10 @@ export function createStubLeo(startMs: number = START_MS): StubLeo {
     credentialCalls,
     queueAdd: (kind, ...picks) => {
       addQueues.set(kind, [...(addQueues.get(kind) ?? []), ...picks]);
+    },
+    queueAddApiKey: (provider, ...picks) => {
+      const key = "api-key:" + provider;
+      addQueues.set(key, [...(addQueues.get(key) ?? []), ...picks]);
     },
     setCredentials: (list) => {
       handles = list.map((h) => ({ ...h }));

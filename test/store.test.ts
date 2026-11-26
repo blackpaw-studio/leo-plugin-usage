@@ -18,6 +18,15 @@ describe("persisted state", () => {
     expect(await loadPersisted(leo)).toEqual(sample);
   });
 
+  it("round-trips a balance snapshot and drops malformed balances", async () => {
+    const { leo } = createStubLeo();
+    const balance = { isAvailable: true, infos: [{ currency: "USD", total: 12.4, granted: 2.4, toppedUp: 10 }, { currency: "CNY", total: 3 }] };
+    await savePersisted(leo, { ...emptyPersisted(), order: ["d", "e"], snapshots: { d: { windows: [], balance, updatedAtMs: 7 } } });
+    expect((await loadPersisted(leo)).snapshots.d).toEqual({ windows: [], balance, updatedAtMs: 7 });
+    await leo.secrets.set("state", JSON.stringify({ snapshots: { e: { windows: [], updatedAtMs: 1, balance: { isAvailable: "yes", infos: [] } } } }));
+    expect((await loadPersisted(leo)).snapshots.e).toEqual({ windows: [], updatedAtMs: 1 });
+  });
+
   it("loads empty when nothing is stored", async () => {
     expect(await loadPersisted(createStubLeo().leo)).toEqual(emptyPersisted());
   });

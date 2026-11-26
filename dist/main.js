@@ -48,6 +48,24 @@
     });
   }
 
+  // src/parse/deepseek.ts
+  var amount = (v) => {
+    const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+    return Number.isFinite(n) ? n : void 0;
+  };
+  var readInfo = (v) => {
+    if (!isRecord(v) || typeof v.currency !== "string" || v.currency.trim() === "") return [];
+    const total = amount(v.total_balance);
+    if (total === void 0) return [];
+    const granted = amount(v.granted_balance);
+    const toppedUp = amount(v.topped_up_balance);
+    return [{ currency: v.currency.trim().toUpperCase(), total, ...granted !== void 0 ? { granted } : {}, ...toppedUp !== void 0 ? { toppedUp } : {} }];
+  };
+  function parseDeepSeekBalance(body) {
+    if (!isRecord(body) || typeof body.is_available !== "boolean" || !Array.isArray(body.balance_infos)) return void 0;
+    return { isAvailable: body.is_available, infos: body.balance_infos.flatMap(readInfo) };
+  }
+
   // src/refresh.ts
   var FRESH_MS = 4 * 6e4;
   var MANUAL_FRESH_MS = 6e4;
@@ -139,6 +157,19 @@
     const base = { key: v.key, label: v.label, percent };
     return [resetsAtMs === void 0 ? base : { ...base, resetsAtMs }];
   };
+  var MAX_BALANCES = 8;
+  var readBalance = (v) => {
+    if (!isRecord(v) || typeof v.isAvailable !== "boolean" || !Array.isArray(v.infos)) return [];
+    const infos = v.infos.slice(0, MAX_BALANCES).flatMap((i) => {
+      if (!isRecord(i) || typeof i.currency !== "string" || i.currency === "" || i.currency.length > 8) return [];
+      const total = finiteNumber(i.total);
+      if (total === void 0) return [];
+      const granted = finiteNumber(i.granted);
+      const toppedUp = finiteNumber(i.toppedUp);
+      return [{ currency: i.currency, total, ...granted !== void 0 ? { granted } : {}, ...toppedUp !== void 0 ? { toppedUp } : {} }];
+    });
+    return [{ isAvailable: v.isAvailable, infos }];
+  };
   var readOutcome = (v) => {
     if (!isRecord(v) || typeof v.status !== "string" || !STORED_STATUSES.has(v.status)) return [];
     const status = v.status;
@@ -147,7 +178,9 @@
   var readSnapshot = (v) => {
     if (!isRecord(v) || !Array.isArray(v.windows)) return [];
     const updatedAtMs = finiteNumber(v.updatedAtMs);
-    return updatedAtMs === void 0 ? [] : [{ windows: v.windows.flatMap(readWindow), updatedAtMs }];
+    if (updatedAtMs === void 0) return [];
+    const balance = readBalance(v.balance)[0];
+    return [{ windows: v.windows.flatMap(readWindow), ...balance ? { balance } : {}, updatedAtMs }];
   };
   function sanitize(raw) {
     if (!isRecord(raw)) return emptyPersisted();
@@ -196,22 +229,32 @@
   // src/poller.ts
   var CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage";
   var CODEX_URL = "https://chatgpt.com/backend-api/wham/usage";
+  var DEEPSEEK_URL = "https://api.deepseek.com/user/balance";
   var POLL_INTERVAL_SEC = 300;
-  var PROVIDERS = {
-    "claude-code": { url: CLAUDE_URL, parse: parseClaude },
-    codex: { url: CODEX_URL, parse: parseCodex }
+  var UNSUPPORTED = "Unsupported account";
+  var readDeepSeek = (body) => {
+    const balance = parseDeepSeekBalance(body);
+    if (balance === void 0) throw new Error("not a balance response");
+    return { kind: "balance", balance };
   };
-  var defaultLabel = (handle) => handle.label.startsWith(".") ? handle.label.slice(1) : handle.label;
+  var PROVIDERS = {
+    "claude-code": { url: CLAUDE_URL, read: (body) => ({ kind: "ok", windows: parseClaude(body) }) },
+    codex: { url: CODEX_URL, read: (body) => ({ kind: "ok", windows: parseCodex(body) }) },
+    "api-key:deepseek": { url: DEEPSEEK_URL, read: readDeepSeek }
+  };
+  var providerKey = (handle) => handle.kind === "api-key" ? "api-key:" + handle.provider : handle.kind;
+  var defaultLabel = (handle) => handle.kind === "api-key" ? handle.name : handle.label.startsWith(".") ? handle.label.slice(1) : handle.label;
   var errorMessage = (e) => e instanceof Error ? e.message : String(e);
   async function fetchOutcome(leo2, handle, nowMs) {
-    const provider = PROVIDERS[handle.kind];
+    const provider = PROVIDERS[providerKey(handle)];
+    if (provider === void 0) return { kind: "failed", message: UNSUPPORTED };
     try {
       const res = await leo2.fetch(provider.url, { credential: handle.id, headers: { Accept: "application/json" } });
       if (res.status === 401) return { kind: "unauthorized" };
       if (res.status === 429) return { kind: "rateLimited", retryAfterMs: parseRetryAfter(headerValue(res.headers, "retry-after"), nowMs) };
       if (res.status !== 200) return { kind: "failed", message: "HTTP " + res.status };
       try {
-        return { kind: "ok", windows: provider.parse(JSON.parse(res.body)) };
+        return provider.read(JSON.parse(res.body));
       } catch {
         return { kind: "failed", message: "Unreadable response" };
       }
@@ -227,7 +270,7 @@
     if (!outcome) return state;
     const message = outcome.message === void 0 ? {} : { message: outcome.message };
     if (outcome.status === "expired") return { status: "expired", windows: [], nextAttemptAtMs: state.nextAttemptAtMs };
-    return state.windows.length > 0 ? { ...state, ...message, status: "stale" } : { ...state, ...message, status: "error" };
+    return hasData(state) ? { ...state, ...message, status: "stale" } : { ...state, ...message, status: "error" };
   };
   function createPoller(leo2, clock, onChange) {
     let entries = [];
@@ -242,7 +285,12 @@
         labels: Object.fromEntries(Object.entries(base.labels).filter(([id]) => entries.some((e) => e.handle.id === id))),
         snapshots: Object.fromEntries(
           entries.flatMap(
-            (e) => e.state.windows.length > 0 && e.state.updatedAtMs !== void 0 ? [[e.handle.id, { windows: [...e.state.windows], updatedAtMs: e.state.updatedAtMs }]] : []
+            (e) => hasData(e.state) && e.state.updatedAtMs !== void 0 ? [
+              [
+                e.handle.id,
+                { windows: [...e.state.windows], ...e.state.balance ? { balance: e.state.balance } : {}, updatedAtMs: e.state.updatedAtMs }
+              ]
+            ] : []
           )
         ),
         nextAttempts: Object.fromEntries(backedOff().map((e) => [e.handle.id, e.state.nextAttemptAtMs ?? 0])),
@@ -257,7 +305,7 @@
     const restore = (handle, saved) => {
       const snap = saved.snapshots[handle.id];
       const saidAt = saved.nextAttempts[handle.id];
-      const base = snap ? { status: "ok", windows: snap.windows, updatedAtMs: snap.updatedAtMs } : initialState();
+      const base = snap ? { status: "ok", windows: snap.windows, ...snap.balance ? { balance: snap.balance } : {}, updatedAtMs: snap.updatedAtMs } : initialState();
       if (saidAt === void 0 || saidAt <= clock.now()) return base;
       const nextAttemptAtMs = Math.min(saidAt, clock.now() + MAX_RETRY_MS);
       return restoreOutcome({ ...base, nextAttemptAtMs }, saved.outcomes[handle.id]);
@@ -402,8 +450,10 @@
     remove: "remove",
     rename: "rename"
   };
-  var KIND_SYMBOL = { "claude-code": "sparkle", codex: "terminal" };
-  var KIND_NAME = { "claude-code": "Claude Code", codex: "Codex" };
+  var KIND_SYMBOL = { "claude-code": "sparkle", codex: "terminal", "api-key": "network" };
+  var KIND_NAME = { "claude-code": "Claude Code", codex: "Codex", "api-key": "API key" };
+  var pathOf = (handle) => handle.kind === "api-key" ? "" : handle.path;
+  var machineOf = (handle) => handle.kind === "api-key" ? void 0 : handle.machine;
   var HEADER_SYMBOL = "speedometer";
   var callback = (id, title, sfSymbol, payload) => ({
     type: "callback",
@@ -484,8 +534,8 @@
   };
   var retryDetail = (state) => state.message === RATE_LIMITED && state.nextAttemptAtMs !== void 0 ? RATE_LIMITED + " \xB7 retrying at " + clockTime(state.nextAttemptAtMs) : void 0;
   var isOffline = (state) => state.message === OFFLINE;
-  var machineName = (handle) => handle.machine ?? "This machine";
-  var expiredText = ({ handle }) => "Token expired \u2014 use this account in " + KIND_NAME[handle.kind] + (handle.machine !== void 0 ? " (on " + handle.machine + ")" : "") + " to renew";
+  var machineName = (handle) => machineOf(handle) ?? "This machine";
+  var expiredText = ({ handle }) => "Token expired \u2014 use this account in " + KIND_NAME[handle.kind] + (machineOf(handle) !== void 0 ? " (on " + machineOf(handle) + ")" : "") + " to renew";
   var stateText = (account) => {
     const { handle, state } = account;
     switch (state.status) {
@@ -502,7 +552,8 @@
     }
   };
   var signInCommand = (account) => {
-    const { kind, path } = account.handle;
+    const { kind } = account.handle;
+    const path = pathOf(account.handle);
     return kind === "claude-code" ? "CLAUDE_CONFIG_DIR=" + path + " claude" : "CODEX_HOME=" + path + " codex login";
   };
   var leadingActions = (account) => {
@@ -567,7 +618,7 @@
   var fullGroup = (account, nowMs) => {
     const { state, handle } = account;
     const updated = state.updatedAtMs !== void 0 && state.windows.length > 0 ? updatedAgo(state.updatedAtMs, nowMs) : stateText(account);
-    const where = handle.machine !== void 0 ? handle.machine + " \xB7 " + handle.path : handle.path;
+    const where = machineOf(handle) !== void 0 ? machineOf(handle) + " \xB7 " + pathOf(handle) : pathOf(handle);
     const subtitle = clip(updated === void 0 ? where : where + " \xB7 " + updated, MAX_LINE_CHARS);
     const detail = staleDetail(account);
     return group(
