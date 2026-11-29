@@ -1,7 +1,7 @@
 {
   "id": "studio.blackpaw.usage",
   "name": "Account Usage",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "apiVersion": 2,
   "main": "dist/main.js",
   "permissions": {
