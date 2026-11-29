@@ -18,7 +18,7 @@ const viewFor = (f: {
     const headline = f.monthly !== undefined ? usd(f.monthly) + " this month" : usd(f.usage ?? 0) + " used";
     return { headline, ...(f.usage !== undefined ? { detail: usd(f.usage) + " all time" } : {}), tone: f.disabled ? "failure" : "neutral" };
   }
-  const used = f.usage ?? (f.limit !== undefined ? f.limit - f.remaining : undefined);
+  const used = f.limit !== undefined ? f.limit - f.remaining : f.usage;
   const cap = f.limit ?? (f.usage !== undefined ? f.usage + f.remaining : undefined);
   const parts = [...(used !== undefined && cap !== undefined ? ["used " + usd(used) + " of " + usd(cap)] : []), ...(f.reset ? ["resets " + f.reset] : [])];
   const tone = f.disabled || f.remaining <= 0 ? "failure" : f.remaining < LOW_BELOW.USD ? "warning" : "neutral";

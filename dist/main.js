@@ -104,7 +104,7 @@
       const headline = f.monthly !== void 0 ? usd(f.monthly) + " this month" : usd(f.usage ?? 0) + " used";
       return { headline, ...f.usage !== void 0 ? { detail: usd(f.usage) + " all time" } : {}, tone: f.disabled ? "failure" : "neutral" };
     }
-    const used = f.usage ?? (f.limit !== void 0 ? f.limit - f.remaining : void 0);
+    const used = f.limit !== void 0 ? f.limit - f.remaining : f.usage;
     const cap = f.limit ?? (f.usage !== void 0 ? f.usage + f.remaining : void 0);
     const parts = [...used !== void 0 && cap !== void 0 ? ["used " + usd(used) + " of " + usd(cap)] : [], ...f.reset ? ["resets " + f.reset] : []];
     const tone = f.disabled || f.remaining <= 0 ? "failure" : f.remaining < LOW_BELOW.USD ? "warning" : "neutral";

@@ -33,6 +33,10 @@ describe("parseOpenRouterBalance", () => {
     expect(breakdownText(parse({ data: capped({ limit_reset: "monthly" }) }))).toBe("used $7.60 of $20.00 · resets monthly");
   });
 
+  it("capped key: used is cap minus remaining, not all-time usage", () => {
+    expect(breakdownText(parse({ data: capped({ usage: 150, usage_monthly: 7.6 }) }))).toBe("used $7.60 of $20.00");
+  });
+
   it("uncapped key: this month from usage_monthly, else used; all time in the full view; never toned", () => {
     const month = parse({ data: { limit: null, limit_remaining: null, usage: 40, usage_monthly: 7.6 } });
     expect(formatBalance(month)).toBe("$7.60 this month");
