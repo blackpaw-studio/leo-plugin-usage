@@ -1,23 +1,8 @@
 import { isRecord } from "../window";
+import { amount } from "./amount";
+import type { Balance, BalanceInfo } from "./balance";
 
-/** One currency's balance. `granted` and `toppedUp` are absent when the API omitted them. */
-export interface BalanceInfo {
-  currency: string;
-  total: number;
-  granted?: number;
-  toppedUp?: number;
-}
-
-export interface Balance {
-  isAvailable: boolean;
-  infos: BalanceInfo[];
-}
-
-/** Amounts arrive as strings ("12.40") or numbers; anything that is not a finite number is unknown. */
-const amount = (v: unknown): number | undefined => {
-  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
-  return Number.isFinite(n) ? n : undefined;
-};
+export type { Balance, BalanceInfo };
 
 const readInfo = (v: unknown): BalanceInfo[] => {
   if (!isRecord(v) || typeof v.currency !== "string" || v.currency.trim() === "") return [];

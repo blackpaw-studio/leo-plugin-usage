@@ -12,6 +12,9 @@ describe("manifest", () => {
       "claude-code",
       "codex",
       { kind: "api-key", provider: "deepseek", label: "DeepSeek", host: "api.deepseek.com" },
+      { kind: "api-key", provider: "openrouter", label: "OpenRouter", host: "openrouter.ai" },
+      { kind: "api-key", provider: "kimi", label: "Kimi", host: "api.moonshot.ai" },
+      { kind: "api-key", provider: "kimi-cn", label: "Kimi (China)", host: "api.moonshot.cn" },
     ]);
     expect(manifest.permissions.network).toEqual(expect.arrayContaining(["api.anthropic.com", "chatgpt.com", "api.deepseek.com"]));
     expect(manifest.permissions.secrets).toBe(true);
@@ -31,6 +34,6 @@ describe("manifest", () => {
 
   it("contributes the sidebar section and the commands", () => {
     expect(manifest.contributes.sidebarSections).toEqual([{ id: "usage", title: "Usage" }]);
-    expect(manifest.contributes.commands.map((c) => c.id)).toEqual(["show", "add-claude", "add-codex", "add-deepseek", "refresh"]);
+    expect(manifest.contributes.commands.map((c) => c.id)).toEqual(["show", "add-claude", "add-codex", "add-deepseek", "add-openrouter", "add-kimi", "add-kimi-cn", "refresh"]);
   });
 });

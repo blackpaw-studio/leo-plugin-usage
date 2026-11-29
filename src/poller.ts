@@ -3,7 +3,7 @@ import type { Handle, LeoV2 } from "./api";
 import type { Clock } from "./clock";
 import { parseClaude } from "./parse/claude";
 import { parseCodex } from "./parse/codex";
-import { parseDeepSeekBalance } from "./parse/deepseek";
+import { KIMI_CN_URL, KIMI_URL, OPENROUTER_URL, DEEPSEEK_URL, PROVIDERS as BALANCE_PROVIDERS, type BalanceProvider } from "./providers";
 import { BYPASS_INTERVAL_MS, FRESH_MS, MANUAL_FRESH_MS, mergeRefresh, type RefreshOptions } from "./refresh";
 import { MAX_RETRY_MS, headerValue, isThrottle, parseRetryAfter, throttleDelayMs } from "./retry";
 import { hasData, initialState, isDue, isFresh, reduce, type AccountState, type Outcome } from "./state";
@@ -11,7 +11,7 @@ import { loadPersisted, savePersisted, type Persisted, type StoredOutcome } from
 
 export const CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage";
 export const CODEX_URL = "https://chatgpt.com/backend-api/wham/usage";
-export const DEEPSEEK_URL = "https://api.deepseek.com/user/balance";
+export { DEEPSEEK_URL, KIMI_CN_URL, KIMI_URL, OPENROUTER_URL };
 export const POLL_INTERVAL_SEC = 300;
 export const UNSUPPORTED = "Unsupported account";
 
@@ -21,17 +21,20 @@ interface Provider {
   read(body: unknown): Outcome;
 }
 
-const readDeepSeek = (body: unknown): Outcome => {
-  const balance = parseDeepSeekBalance(body);
-  if (balance === undefined) throw new Error("not a balance response");
-  return { kind: "balance", balance };
-};
+const balanceProvider = (p: BalanceProvider): Provider => ({
+  url: p.url,
+  read: (body) => {
+    const balance = p.parse(body);
+    if (balance === undefined) throw new Error("not a balance response");
+    return { kind: "balance", balance };
+  },
+});
 
 /** Keyed by `providerKey`: the credential kind, or `api-key:<provider>` for pasted keys. */
 const PROVIDERS: Readonly<Record<string, Provider>> = {
   "claude-code": { url: CLAUDE_URL, read: (body) => ({ kind: "ok", windows: parseClaude(body) }) },
   codex: { url: CODEX_URL, read: (body) => ({ kind: "ok", windows: parseCodex(body) }) },
-  "api-key:deepseek": { url: DEEPSEEK_URL, read: readDeepSeek },
+  ...Object.fromEntries(BALANCE_PROVIDERS.map((p) => ["api-key:" + p.id, balanceProvider(p)])),
 };
 
 export const providerKey = (handle: Handle): string => (handle.kind === "api-key" ? "api-key:" + handle.provider : handle.kind);

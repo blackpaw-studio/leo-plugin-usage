@@ -558,7 +558,7 @@ describe("DeepSeek balance account", () => {
   });
 
   it("an api-key provider the plugin has no endpoint for is never fetched", async () => {
-    const { stub, poller } = setup([{ id: "o1", kind: "api-key", provider: "openrouter", name: "OpenRouter" }]);
+    const { stub, poller } = setup([{ id: "o1", kind: "api-key", provider: "mystery", name: "Mystery" }]);
     await poller.sync();
     await poller.refresh();
     expect(stub.fetches).toEqual([]);

@@ -2,6 +2,7 @@ import type { CallbackResult, JSONValue, SlotID } from "../sdk/leo";
 import type { CredentialKind, Handle, LeoV2, UsageRoot } from "./api";
 import type { Clock } from "./clock";
 import { createPoller } from "./poller";
+import { PROVIDERS as BALANCE_PROVIDERS } from "./providers";
 import { CALLBACKS, fullRoot, sidebarRoot } from "./views";
 
 export const SECTION_ID = "usage";
@@ -9,7 +10,6 @@ export const COMMANDS = {
   show: "show",
   addClaude: "add-claude",
   addCodex: "add-codex",
-  addDeepSeek: "add-deepseek",
   refresh: "refresh",
 } as const;
 
@@ -17,13 +17,12 @@ const KINDS: readonly CredentialKind[] = ["claude-code", "codex"];
 /** What `credentials.add` is asked for: a usage account kind, or an API key for one of the manifest's providers. */
 type AddRequest = { kind: CredentialKind } | { kind: "api-key"; provider: string };
 
-const PROVIDERS: readonly string[] = ["deepseek"];
-const DEEPSEEK: AddRequest = { kind: "api-key", provider: "deepseek" };
+const PROVIDER_IDS: readonly string[] = BALANCE_PROVIDERS.map((p) => p.id);
 
 const isObj = (v: unknown): v is { [key: string]: JSONValue } => typeof v === "object" && v !== null && !Array.isArray(v);
 const asKind = (v: unknown): CredentialKind | null => KINDS.find((k) => k === v) ?? null;
 const asRequest = (body: { [key: string]: JSONValue }): AddRequest | null => {
-  if (body.kind === "api-key") return PROVIDERS.find((p) => p === body.provider) !== undefined ? { kind: "api-key", provider: String(body.provider) } : null;
+  if (body.kind === "api-key") return PROVIDER_IDS.find((p) => p === body.provider) !== undefined ? { kind: "api-key", provider: String(body.provider) } : null;
   const kind = asKind(body.kind);
   return kind ? { kind } : null;
 };
@@ -113,14 +112,14 @@ export function createPlugin(leo: LeoV2, clock: Clock): void {
         return addAccount({ kind: "claude-code" }, slot);
       case COMMANDS.addCodex:
         return addAccount({ kind: "codex" }, slot);
-      case COMMANDS.addDeepSeek:
-        return addAccount(DEEPSEEK, slot);
       case COMMANDS.show:
         return showUsage(slot);
       case COMMANDS.refresh:
         return refreshNow(slot);
-      default:
-        return Promise.resolve();
+      default: {
+        const provider = BALANCE_PROVIDERS.find((p) => p.command === id);
+        return provider ? addAccount({ kind: "api-key", provider: provider.id }, slot) : Promise.resolve();
+      }
     }
   };
 

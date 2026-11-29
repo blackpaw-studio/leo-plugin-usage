@@ -5,11 +5,14 @@
   "apiVersion": 2,
   "main": "dist/main.js",
   "permissions": {
-    "network": ["api.anthropic.com", "chatgpt.com", "api.deepseek.com"],
+    "network": ["api.anthropic.com", "chatgpt.com", "api.deepseek.com", "openrouter.ai", "api.moonshot.ai", "api.moonshot.cn"],
     "credentials": [
       "claude-code",
       "codex",
-      { "kind": "api-key", "provider": "deepseek", "label": "DeepSeek", "host": "api.deepseek.com" }
+      { "kind": "api-key", "provider": "deepseek", "label": "DeepSeek", "host": "api.deepseek.com" },
+      { "kind": "api-key", "provider": "openrouter", "label": "OpenRouter", "host": "openrouter.ai" },
+      { "kind": "api-key", "provider": "kimi", "label": "Kimi", "host": "api.moonshot.ai" },
+      { "kind": "api-key", "provider": "kimi-cn", "label": "Kimi (China)", "host": "api.moonshot.cn" }
     ],
     "secrets": true
   },
@@ -20,6 +23,9 @@
       { "id": "add-claude", "title": "Add Claude Account…", "sfSymbol": "plus.circle" },
       { "id": "add-codex", "title": "Add Codex Account…", "sfSymbol": "plus.circle" },
       { "id": "add-deepseek", "title": "Add DeepSeek Key…", "sfSymbol": "key" },
+      { "id": "add-openrouter", "title": "Add OpenRouter Key…", "sfSymbol": "key" },
+      { "id": "add-kimi", "title": "Add Kimi Key…", "sfSymbol": "key" },
+      { "id": "add-kimi-cn", "title": "Add Kimi (China) Key…", "sfSymbol": "key" },
       { "id": "refresh", "title": "Refresh Usage", "sfSymbol": "arrow.clockwise" }
     ]
   }

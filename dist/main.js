@@ -48,11 +48,13 @@
     });
   }
 
-  // src/parse/deepseek.ts
+  // src/parse/amount.ts
   var amount = (v) => {
     const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
     return Number.isFinite(n) ? n : void 0;
   };
+
+  // src/parse/deepseek.ts
   var readInfo = (v) => {
     if (!isRecord(v) || typeof v.currency !== "string" || v.currency.trim() === "") return [];
     const total = amount(v.total_balance);
@@ -65,6 +67,73 @@
     if (!isRecord(body) || typeof body.is_available !== "boolean" || !Array.isArray(body.balance_infos)) return void 0;
     return { isAvailable: body.is_available, infos: body.balance_infos.flatMap(readInfo) };
   }
+
+  // src/money.ts
+  var SYMBOLS = { USD: "$", CNY: "\xA5" };
+  var LOW_BELOW = { USD: 5, CNY: 35 };
+  var signedMoney = (currency, value) => {
+    const sign = value < 0 ? "\u2212" : "";
+    const abs = Math.abs(value).toFixed(2);
+    return SYMBOLS[currency] !== void 0 ? sign + SYMBOLS[currency] + abs : sign + abs + " " + currency;
+  };
+
+  // src/parse/kimi.ts
+  function parseKimiBalance(body, currency) {
+    if (!isRecord(body) || !isRecord(body.data)) return void 0;
+    const available = amount(body.data.available_balance);
+    if (available === void 0) return void 0;
+    const voucher = amount(body.data.voucher_balance);
+    const cash = amount(body.data.cash_balance);
+    const detail = [
+      ...voucher !== void 0 ? ["voucher " + signedMoney(currency, voucher)] : [],
+      ...cash !== void 0 ? ["cash " + signedMoney(currency, cash)] : []
+    ].join(" \xB7 ");
+    const low = LOW_BELOW[currency];
+    const tone = available <= 0 ? "failure" : low !== void 0 && available < low ? "warning" : "neutral";
+    return {
+      isAvailable: available > 0,
+      infos: [],
+      view: { headline: signedMoney(currency, available) + " left", ...detail !== "" ? { detail } : {}, tone }
+    };
+  }
+
+  // src/parse/openrouter.ts
+  var usd = (v) => signedMoney("USD", v);
+  var viewFor = (f) => {
+    if (f.remaining === void 0) {
+      const headline = f.monthly !== void 0 ? usd(f.monthly) + " this month" : usd(f.usage ?? 0) + " used";
+      return { headline, ...f.usage !== void 0 ? { detail: usd(f.usage) + " all time" } : {}, tone: f.disabled ? "failure" : "neutral" };
+    }
+    const used = f.usage ?? (f.limit !== void 0 ? f.limit - f.remaining : void 0);
+    const cap = f.limit ?? (f.usage !== void 0 ? f.usage + f.remaining : void 0);
+    const parts = [...used !== void 0 && cap !== void 0 ? ["used " + usd(used) + " of " + usd(cap)] : [], ...f.reset ? ["resets " + f.reset] : []];
+    const tone = f.disabled || f.remaining <= 0 ? "failure" : f.remaining < LOW_BELOW.USD ? "warning" : "neutral";
+    return { headline: usd(f.remaining) + " left", ...parts.length > 0 ? { detail: parts.join(" \xB7 ") } : {}, tone };
+  };
+  function parseOpenRouterBalance(body) {
+    if (!isRecord(body)) return void 0;
+    const f = isRecord(body.data) ? body.data : body;
+    const limit = amount(f.limit);
+    const remaining = amount(f.limit_remaining);
+    const usage = amount(f.usage);
+    const monthly = amount(f.usage_monthly);
+    if (remaining === void 0 && usage === void 0 && monthly === void 0) return void 0;
+    const reset = typeof f.limit_reset === "string" && f.limit_reset.trim() !== "" ? f.limit_reset.trim() : void 0;
+    const view = viewFor({ limit, remaining, usage, monthly, reset, disabled: f.disabled === true });
+    return { isAvailable: view.tone !== "failure", infos: [], view };
+  }
+
+  // src/providers.ts
+  var DEEPSEEK_URL = "https://api.deepseek.com/user/balance";
+  var OPENROUTER_URL = "https://openrouter.ai/api/v1/key";
+  var KIMI_URL = "https://api.moonshot.ai/v1/users/me/balance";
+  var KIMI_CN_URL = "https://api.moonshot.cn/v1/users/me/balance";
+  var PROVIDERS = [
+    { id: "deepseek", label: "DeepSeek", host: "api.deepseek.com", command: "add-deepseek", addTitle: "Add DeepSeek Key\u2026", url: DEEPSEEK_URL, parse: parseDeepSeekBalance },
+    { id: "openrouter", label: "OpenRouter", host: "openrouter.ai", command: "add-openrouter", addTitle: "Add OpenRouter Key\u2026", url: OPENROUTER_URL, parse: parseOpenRouterBalance },
+    { id: "kimi", label: "Kimi", host: "api.moonshot.ai", command: "add-kimi", addTitle: "Add Kimi Key\u2026", url: KIMI_URL, parse: (body) => parseKimiBalance(body, "USD") },
+    { id: "kimi-cn", label: "Kimi (China)", host: "api.moonshot.cn", command: "add-kimi-cn", addTitle: "Add Kimi (China) Key\u2026", url: KIMI_CN_URL, parse: (body) => parseKimiBalance(body, "CNY") }
+  ];
 
   // src/refresh.ts
   var FRESH_MS = 4 * 6e4;
@@ -121,7 +190,7 @@
       case "ok":
         return outcome.windows.length === 0 ? { status: "error", windows: [], message: NO_DATA, ...failure } : { status: "ok", windows: outcome.windows, updatedAtMs: nowMs };
       case "balance":
-        return outcome.balance.infos.length === 0 && outcome.balance.isAvailable ? { status: "error", windows: [], message: NO_BALANCE, ...failure } : { status: "ok", windows: [], balance: outcome.balance, updatedAtMs: nowMs };
+        return outcome.balance.infos.length === 0 && outcome.balance.view === void 0 && outcome.balance.isAvailable ? { status: "error", windows: [], message: NO_BALANCE, ...failure } : { status: "ok", windows: [], balance: outcome.balance, updatedAtMs: nowMs };
       case "unauthorized":
         return { status: "expired", windows: [], ...failure };
       case "needsAuthorization":
@@ -159,6 +228,12 @@
     return [resetsAtMs === void 0 ? base : { ...base, resetsAtMs }];
   };
   var MAX_BALANCES = 8;
+  var TONES = /* @__PURE__ */ new Set(["neutral", "warning", "failure"]);
+  var readView = (v) => {
+    if (!isRecord(v) || typeof v.headline !== "string" || !TONES.has(v.tone)) return void 0;
+    if (v.detail !== void 0 && typeof v.detail !== "string") return void 0;
+    return { headline: v.headline.slice(0, MAX_MESSAGE_CHARS), ...typeof v.detail === "string" ? { detail: v.detail.slice(0, MAX_MESSAGE_CHARS) } : {}, tone: v.tone };
+  };
   var readBalance = (v) => {
     if (!isRecord(v) || typeof v.isAvailable !== "boolean" || !Array.isArray(v.infos)) return [];
     const infos = v.infos.slice(0, MAX_BALANCES).flatMap((i) => {
@@ -169,7 +244,9 @@
       const toppedUp = finiteNumber(i.toppedUp);
       return [{ currency: i.currency, total, ...granted !== void 0 ? { granted } : {}, ...toppedUp !== void 0 ? { toppedUp } : {} }];
     });
-    return [{ isAvailable: v.isAvailable, infos }];
+    if (v.view === void 0) return [{ isAvailable: v.isAvailable, infos }];
+    const view = readView(v.view);
+    return view ? [{ isAvailable: v.isAvailable, infos, view }] : [];
   };
   var readOutcome = (v) => {
     if (!isRecord(v) || typeof v.status !== "string" || !STORED_STATUSES.has(v.status)) return [];
@@ -230,24 +307,26 @@
   // src/poller.ts
   var CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage";
   var CODEX_URL = "https://chatgpt.com/backend-api/wham/usage";
-  var DEEPSEEK_URL = "https://api.deepseek.com/user/balance";
   var POLL_INTERVAL_SEC = 300;
   var UNSUPPORTED = "Unsupported account";
-  var readDeepSeek = (body) => {
-    const balance = parseDeepSeekBalance(body);
-    if (balance === void 0) throw new Error("not a balance response");
-    return { kind: "balance", balance };
-  };
-  var PROVIDERS = {
+  var balanceProvider = (p) => ({
+    url: p.url,
+    read: (body) => {
+      const balance = p.parse(body);
+      if (balance === void 0) throw new Error("not a balance response");
+      return { kind: "balance", balance };
+    }
+  });
+  var PROVIDERS2 = {
     "claude-code": { url: CLAUDE_URL, read: (body) => ({ kind: "ok", windows: parseClaude(body) }) },
     codex: { url: CODEX_URL, read: (body) => ({ kind: "ok", windows: parseCodex(body) }) },
-    "api-key:deepseek": { url: DEEPSEEK_URL, read: readDeepSeek }
+    ...Object.fromEntries(PROVIDERS.map((p) => ["api-key:" + p.id, balanceProvider(p)]))
   };
   var providerKey = (handle) => handle.kind === "api-key" ? "api-key:" + handle.provider : handle.kind;
   var defaultLabel = (handle) => handle.kind === "api-key" ? handle.name : handle.label.startsWith(".") ? handle.label.slice(1) : handle.label;
   var errorMessage = (e) => e instanceof Error ? e.message : String(e);
   async function fetchOutcome(leo2, handle, nowMs) {
-    const provider = PROVIDERS[providerKey(handle)];
+    const provider = PROVIDERS2[providerKey(handle)];
     if (provider === void 0) return { kind: "failed", message: UNSUPPORTED };
     try {
       const res = await leo2.fetch(provider.url, { credential: handle.id, headers: { Accept: "application/json" } });
@@ -399,21 +478,21 @@
 
   // src/balance.ts
   var OUT_OF_CREDIT = "Out of credit";
-  var SYMBOLS = { USD: "$", CNY: "\xA5" };
-  var LOW_BELOW = { USD: 5, CNY: 35 };
   var SEPARATOR = " \xB7 ";
   var money = (currency, value) => SYMBOLS[currency] !== void 0 ? SYMBOLS[currency] + value.toFixed(2) : value.toFixed(2) + " " + currency;
   var left = (info) => money(info.currency, info.total) + " left";
-  var formatBalance = (balance) => balance.infos.length === 0 && !balance.isAvailable ? OUT_OF_CREDIT : balance.infos.map(left).join(SEPARATOR);
+  var formatBalance = (balance) => balance.view ? balance.view.headline : balance.infos.length === 0 && !balance.isAvailable ? OUT_OF_CREDIT : balance.infos.map(left).join(SEPARATOR);
   var breakdown = (info) => [
     ...info.granted !== void 0 ? ["granted " + money(info.currency, info.granted)] : [],
     ...info.toppedUp !== void 0 ? ["topped up " + money(info.currency, info.toppedUp)] : []
   ].join(SEPARATOR);
   var breakdownText = (balance) => {
+    if (balance.view) return balance.view.detail ?? "";
     const parts = balance.infos.flatMap((info) => breakdown(info) === "" ? [] : [{ currency: info.currency, text: breakdown(info) }]);
     return parts.length > 1 ? parts.map((p) => p.currency + ": " + p.text).join(" | ") : parts[0]?.text ?? "";
   };
   var toneForBalance = (balance) => {
+    if (balance.view) return balance.view.tone;
     if (!balance.isAvailable) return "failure";
     return balance.infos.some((i) => LOW_BELOW[i.currency] !== void 0 && i.total < LOW_BELOW[i.currency]) ? "warning" : "neutral";
   };
@@ -487,7 +566,7 @@
   var addActions = [
     callback(CALLBACKS.add, "Add Claude Account\u2026", "plus.circle", { kind: "claude-code" }),
     callback(CALLBACKS.add, "Add Codex Account\u2026", "plus.circle", { kind: "codex" }),
-    callback(CALLBACKS.add, "Add DeepSeek Key\u2026", "key", { kind: "api-key", provider: "deepseek" })
+    ...PROVIDERS.map((p) => callback(CALLBACKS.add, p.addTitle, "key", { kind: "api-key", provider: p.id }))
   ];
   var removeAction = (account) => callback(CALLBACKS.remove, "Remove Account", "minus.circle", { id: account.handle.id });
   var refreshAction = (account) => callback(CALLBACKS.refresh, "Refresh", "arrow.clockwise", { id: account.handle.id });
@@ -495,7 +574,7 @@
   var emptyState = () => ({
     type: "EmptyState",
     title: "No accounts yet",
-    message: "Add a Claude Code or Codex account to see its rate-limit usage, or a DeepSeek key to see its balance.",
+    message: "Add a Claude Code or Codex account to see its rate-limit usage, or an API key (DeepSeek, OpenRouter, Kimi) to see its balance.",
     sfSymbol: "plus.circle",
     actions: addActions
   });
@@ -742,16 +821,14 @@
     show: "show",
     addClaude: "add-claude",
     addCodex: "add-codex",
-    addDeepSeek: "add-deepseek",
     refresh: "refresh"
   };
   var KINDS = ["claude-code", "codex"];
-  var PROVIDERS2 = ["deepseek"];
-  var DEEPSEEK = { kind: "api-key", provider: "deepseek" };
+  var PROVIDER_IDS = PROVIDERS.map((p) => p.id);
   var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
   var asKind = (v) => KINDS.find((k) => k === v) ?? null;
   var asRequest = (body) => {
-    if (body.kind === "api-key") return PROVIDERS2.find((p) => p === body.provider) !== void 0 ? { kind: "api-key", provider: String(body.provider) } : null;
+    if (body.kind === "api-key") return PROVIDER_IDS.find((p) => p === body.provider) !== void 0 ? { kind: "api-key", provider: String(body.provider) } : null;
     const kind = asKind(body.kind);
     return kind ? { kind } : null;
   };
@@ -822,14 +899,14 @@
           return addAccount({ kind: "claude-code" }, slot);
         case COMMANDS.addCodex:
           return addAccount({ kind: "codex" }, slot);
-        case COMMANDS.addDeepSeek:
-          return addAccount(DEEPSEEK, slot);
         case COMMANDS.show:
           return showUsage(slot);
         case COMMANDS.refresh:
           return refreshNow(slot);
-        default:
-          return Promise.resolve();
+        default: {
+          const provider = PROVIDERS.find((p) => p.command === id);
+          return provider ? addAccount({ kind: "api-key", provider: provider.id }, slot) : Promise.resolve();
+        }
       }
     };
     const showUsage = async (slot) => {

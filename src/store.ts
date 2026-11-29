@@ -1,5 +1,5 @@
 import type { LeoV2 } from "./api";
-import type { Balance } from "./parse/deepseek";
+import type { Balance, BalanceView } from "./parse/balance";
 import { finiteNumber, isRecord, type UsageWindow } from "./window";
 
 /** Last good reading of one account. */
@@ -50,6 +50,14 @@ const readWindow = (v: unknown): UsageWindow[] => {
 
 const MAX_BALANCES = 8;
 
+const TONES: ReadonlySet<unknown> = new Set(["neutral", "warning", "failure"]);
+
+const readView = (v: unknown): BalanceView | undefined => {
+  if (!isRecord(v) || typeof v.headline !== "string" || !TONES.has(v.tone)) return undefined;
+  if (v.detail !== undefined && typeof v.detail !== "string") return undefined;
+  return { headline: v.headline.slice(0, MAX_MESSAGE_CHARS), ...(typeof v.detail === "string" ? { detail: v.detail.slice(0, MAX_MESSAGE_CHARS) } : {}), tone: v.tone as BalanceView["tone"] };
+};
+
 const readBalance = (v: unknown): Balance[] => {
   if (!isRecord(v) || typeof v.isAvailable !== "boolean" || !Array.isArray(v.infos)) return [];
   const infos = v.infos.slice(0, MAX_BALANCES).flatMap((i): Balance["infos"] => {
@@ -60,7 +68,9 @@ const readBalance = (v: unknown): Balance[] => {
     const toppedUp = finiteNumber(i.toppedUp);
     return [{ currency: i.currency, total, ...(granted !== undefined ? { granted } : {}), ...(toppedUp !== undefined ? { toppedUp } : {}) }];
   });
-  return [{ isAvailable: v.isAvailable, infos }];
+  if (v.view === undefined) return [{ isAvailable: v.isAvailable, infos }];
+  const view = readView(v.view);
+  return view ? [{ isAvailable: v.isAvailable, infos, view }] : [];
 };
 
 const readOutcome = (v: unknown): StoredOutcome[] => {

@@ -65,7 +65,7 @@ describe("balance account in the sidebar", () => {
 
   it("offers Refresh, Remove, and the Add actions including DeepSeek", () => {
     const titles = (sidebar(ds()).actions ?? []).map((a) => a.title);
-    expect(titles).toEqual(["Refresh", "Add Claude Account…", "Add Codex Account…", "Add DeepSeek Key…", "Remove Account"]);
+    expect(titles).toEqual(["Refresh", "Add Claude Account…", "Add Codex Account…", "Add DeepSeek Key…", "Add OpenRouter Key…", "Add Kimi Key…", "Add Kimi (China) Key…", "Remove Account"]);
     expect(JSON.stringify(sidebar(ds()).actions)).toContain('"provider":"deepseek"');
   });
 
@@ -103,12 +103,12 @@ describe("add actions", () => {
 
   it("DeepSeek's add action appears exactly where Claude's does: sidebar groups and the empty state, not the full view", () => {
     for (const a of [ds(), claude]) {
-      expect(hasAdd(sidebar(a), "Add DeepSeek Key…")).toBe(hasAdd(sidebar(a), "Add Claude Account…"));
-      expect(hasAdd(sidebar(a), "Add DeepSeek Key…")).toBe(true);
-      expect(hasAdd(full(a), "Add DeepSeek Key…")).toBe(hasAdd(full(a), "Add Claude Account…"));
-      expect(hasAdd(full(a), "Add DeepSeek Key…")).toBe(false);
+      expect(hasAdd(sidebar(a), "Add DeepSeek Key…", "Add OpenRouter Key…", "Add Kimi Key…", "Add Kimi (China) Key…")).toBe(hasAdd(sidebar(a), "Add Claude Account…"));
+      expect(hasAdd(sidebar(a), "Add DeepSeek Key…", "Add OpenRouter Key…", "Add Kimi Key…", "Add Kimi (China) Key…")).toBe(true);
+      expect(hasAdd(full(a), "Add DeepSeek Key…", "Add OpenRouter Key…", "Add Kimi Key…", "Add Kimi (China) Key…")).toBe(hasAdd(full(a), "Add Claude Account…"));
+      expect(hasAdd(full(a), "Add DeepSeek Key…", "Add OpenRouter Key…", "Add Kimi Key…", "Add Kimi (China) Key…")).toBe(false);
     }
-    expect(JSON.stringify(sidebarRoot([], NOW))).toContain("Add DeepSeek Key…");
+    expect(JSON.stringify(sidebarRoot([], NOW))).toContain("Add DeepSeek Key…", "Add OpenRouter Key…", "Add Kimi Key…", "Add Kimi (China) Key…");
   });
 });
 

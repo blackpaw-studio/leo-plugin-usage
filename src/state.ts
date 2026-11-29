@@ -1,4 +1,4 @@
-import type { Balance } from "./parse/deepseek";
+import type { Balance } from "./parse/balance";
 import { FAILURE_BACKOFF_MS, rateLimitDelayMs } from "./retry";
 import type { UsageWindow } from "./window";
 
@@ -8,7 +8,7 @@ export interface AccountState {
   status: AccountStatus;
   /** Last good windows. Empty while loading, expired, locked or when the provider reported none. */
   windows: readonly UsageWindow[];
-  /** Last good balance of a balance account (DeepSeek). Absent for usage accounts and while loading, expired or locked. */
+  /** Last good balance of a balance account (an API key). Absent for usage accounts and while loading, expired or locked. */
   balance?: Balance;
   /** Epoch ms of the last good fetch. */
   updatedAtMs?: number;
@@ -58,7 +58,7 @@ export function reduce(state: AccountState, outcome: Outcome, nowMs: number): Ac
         : { status: "ok", windows: outcome.windows, updatedAtMs: nowMs };
     case "balance":
       // An unavailable account is a real reading even with no balances: it means "out of credit".
-      return outcome.balance.infos.length === 0 && outcome.balance.isAvailable
+      return outcome.balance.infos.length === 0 && outcome.balance.view === undefined && outcome.balance.isAvailable
         ? { status: "error", windows: [], message: NO_BALANCE, ...failure }
         : { status: "ok", windows: [], balance: outcome.balance, updatedAtMs: nowMs };
     case "unauthorized":

@@ -70,6 +70,36 @@
       },
       {
         "type": "callback",
+        "id": "add",
+        "title": "Add OpenRouter Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "openrouter"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add Kimi Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "kimi"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add Kimi (China) Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "kimi-cn"
+        }
+      },
+      {
+        "type": "callback",
         "id": "remove",
         "title": "Remove Account",
         "sfSymbol": "minus.circle",
@@ -141,6 +171,36 @@
       },
       {
         "type": "callback",
+        "id": "add",
+        "title": "Add OpenRouter Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "openrouter"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add Kimi Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "kimi"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add Kimi (China) Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "kimi-cn"
+        }
+      },
+      {
+        "type": "callback",
         "id": "remove",
         "title": "Remove Account",
         "sfSymbol": "minus.circle",
@@ -205,6 +265,36 @@
         "payload": {
           "kind": "api-key",
           "provider": "deepseek"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add OpenRouter Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "openrouter"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add Kimi Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "kimi"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add Kimi (China) Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "kimi-cn"
         }
       },
       {
@@ -278,6 +368,36 @@
         "payload": {
           "kind": "api-key",
           "provider": "deepseek"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add OpenRouter Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "openrouter"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add Kimi Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "kimi"
+        }
+      },
+      {
+        "type": "callback",
+        "id": "add",
+        "title": "Add Kimi (China) Key…",
+        "sfSymbol": "key",
+        "payload": {
+          "kind": "api-key",
+          "provider": "kimi-cn"
         }
       },
       {

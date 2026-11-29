@@ -158,9 +158,9 @@ describe("sidebarRoot", () => {
 
   it("every group offers Refresh, every add action and Remove Account", () => {
     const [g] = groups(sidebarRoot([account()], NOW));
-    expect((g.actions ?? []).map((a) => a.title)).toEqual(["Refresh", "Add Claude Account…", "Add Codex Account…", "Add DeepSeek Key…", "Remove Account"]);
+    expect((g.actions ?? []).map((a) => a.title)).toEqual(["Refresh", "Add Claude Account…", "Add Codex Account…", "Add DeepSeek Key…", "Add OpenRouter Key…", "Add Kimi Key…", "Add Kimi (China) Key…", "Remove Account"]);
     expect(g.actions?.[0]).toMatchObject({ type: "callback", id: "refresh", payload: { id: "a1" } }); // per-account refresh
-    expect(g.actions?.[4]).toMatchObject({ type: "callback", id: "remove", payload: { id: "a1" }, sfSymbol: "minus.circle" });
+    expect(g.actions?.[7]).toMatchObject({ type: "callback", id: "remove", payload: { id: "a1" }, sfSymbol: "minus.circle" });
   });
 });
 

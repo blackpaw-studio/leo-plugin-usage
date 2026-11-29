@@ -163,7 +163,7 @@ describe("adding a DeepSeek key", () => {
   it("ignores an add payload naming a provider the plugin does not know", async () => {
     const stub = boot();
     await stub.emit("activate", SECTION);
-    await stub.emit("callback", "add", { kind: "api-key", provider: "openrouter" });
+    await stub.emit("callback", "add", { kind: "api-key", provider: "mystery" });
     await stub.emit("callback", "add", { kind: "api-key" });
     expect(stub.credentialCalls.filter((c) => c.startsWith("add"))).toEqual([]);
   });
@@ -371,7 +371,7 @@ describe("empty state", () => {
       await stub.emit("activate", SECTION);
       const tree = stub.lastRender(SECTION) as { type: string; actions?: Array<{ type: string; id: string; title: string; payload?: unknown }> };
       expect(tree.type).toBe("EmptyState");
-      expect((tree.actions ?? []).map((a) => a.title)).toEqual(["Add Claude Account…", "Add Codex Account…", "Add DeepSeek Key…"]);
+      expect((tree.actions ?? []).map((a) => a.title)).toEqual(["Add Claude Account…", "Add Codex Account…", "Add DeepSeek Key…", "Add OpenRouter Key…", "Add Kimi Key…", "Add Kimi (China) Key…"]);
       const action = tree.actions?.find((a) => a.title === title);
       expect(action?.type).toBe("callback");
       stub.queueAdd(kind, handle);

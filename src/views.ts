@@ -1,5 +1,6 @@
 import type { Accessory, AccessoryColor, Action, Form } from "../sdk/leo";
 import type { GroupNode, Handle, MeterNode, MeterTone, UsageNode, UsageRoot } from "./api";
+import { PROVIDERS } from "./providers";
 import { OUT_OF_CREDIT, breakdownText, formatBalance, toneForBalance } from "./balance";
 import { MAX_HELP_CHARS, MAX_LINE_CHARS, agoShort, clip, clockTime, percentText, resetsCompact, resetsIn, updatedAgo } from "./format";
 import type { Account } from "./poller";
@@ -35,7 +36,7 @@ const callback = (id: string, title: string, sfSymbol: string, payload?: Record<
 const addActions: Action[] = [
   callback(CALLBACKS.add, "Add Claude Account…", "plus.circle", { kind: "claude-code" }),
   callback(CALLBACKS.add, "Add Codex Account…", "plus.circle", { kind: "codex" }),
-  callback(CALLBACKS.add, "Add DeepSeek Key…", "key", { kind: "api-key", provider: "deepseek" }),
+  ...PROVIDERS.map((p) => callback(CALLBACKS.add, p.addTitle, "key", { kind: "api-key", provider: p.id })),
 ];
 
 const removeAction = (account: Account): Action => callback(CALLBACKS.remove, "Remove Account", "minus.circle", { id: account.handle.id });
@@ -47,7 +48,7 @@ const accessory = (sfSymbol: string, text: string, color: AccessoryColor): Acces
 const emptyState = (): UsageRoot => ({
   type: "EmptyState",
   title: "No accounts yet",
-  message: "Add a Claude Code or Codex account to see its rate-limit usage, or a DeepSeek key to see its balance.",
+  message: "Add a Claude Code or Codex account to see its rate-limit usage, or an API key (DeepSeek, OpenRouter, Kimi) to see its balance.",
   sfSymbol: "plus.circle",
   actions: addActions,
 });
